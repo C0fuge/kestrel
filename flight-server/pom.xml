@@ -563,6 +563,20 @@
             <version>1</version>
         </dependency>
 
+        <!-- Unmodified shaded JDBC client exercises dictionary result compatibility only in tests. -->
+        <dependency>
+            <groupId>org.apache.arrow</groupId>
+            <artifactId>flight-sql-jdbc-driver</artifactId>
+            <version>${arrow.version}</version>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
         <!-- JUnit для тестов -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

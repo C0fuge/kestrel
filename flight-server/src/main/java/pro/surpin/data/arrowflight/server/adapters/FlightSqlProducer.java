@@ -442,8 +442,8 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         String query = withSessionSchema(plain, context);
         boolean restricted = checkQuery(context == null ? null : context.peerIdentity(), query)
                 .restricted();
-        return new SchemaResult(restricted || plainCompleteAnswer(context)
-                ? completeSchemaFor(query) : schemaForQuery(query));
+        return new SchemaResult(schemaForClient(restricted || plainCompleteAnswer(context)
+                ? completeSchemaFor(query) : schemaForQuery(query), context));
     }
 
     /**
@@ -462,6 +462,28 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         } catch (IllegalArgumentException e) {
             throw CallStatus.INVALID_ARGUMENT.withDescription(e.getMessage()).withCause(e).toRuntimeException();
         }
+    }
+
+    /**
+     * Describes this call's query-result representation without changing cached schemas.
+     *
+     * @param schema message-format query result schema
+     * @param context call context
+     * @return schema matching the requested result representation
+     */
+    private static Schema schemaForClient(Schema schema, FlightProducer.CallContext context) {
+        return decodedDictionaries(context) ? DecodedDictionaries.schema(schema) : schema;
+    }
+
+    /**
+     * Reads this call's explicit dictionary representation request.
+     *
+     * @param context call context, or null
+     * @return true for decoded query results
+     */
+    private static boolean decodedDictionaries(FlightProducer.CallContext context) {
+        ResultModeMiddleware middleware = context == null ? null : context.getMiddleware(ResultModeMiddleware.KEY);
+        return middleware != null && middleware.decodedDictionaries();
     }
 
     /**
@@ -492,6 +514,24 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         FlightProducer.ServerStreamListener sending =
                 compression == null ? listener : compression.wrap(listener, sessionCodec(context));
         FlightProducer.ServerStreamListener guarded = EmptyListOffsets.guard(sending);
+        if (decodedDictionaries(context)) {
+            try (DecodedDictionaries decoded = new DecodedDictionaries(guarded, allocator)) {
+                getStream(ticket, context, decoded);
+            }
+        } else {
+            getStream(ticket, context, guarded);
+        }
+    }
+
+    /**
+     * Dispatches a ticket through the final request-scoped result listener.
+     *
+     * @param ticket ticket to read
+     * @param context call context
+     * @param guarded final representation and transport listener
+     */
+    private void getStream(Ticket ticket, FlightProducer.CallContext context,
+            FlightProducer.ServerStreamListener guarded) {
         Any withFilters = runtimeFilterTicket(ticket);
         if (withFilters != null) {
             RuntimeFilters filters;
@@ -1448,7 +1488,7 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         // that tickets, locality checks and local copies name the tables read (item 31).
         String query = qualifiedPlainNames(clientQuery);
         if (complete) {
-            Schema schema = completeSchemaFor(query, parameters);
+            Schema schema = schemaForClient(completeSchemaFor(query, parameters), context);
             try {
                 return new FlightInfo(schema, descriptor,
                         queryPlanner.planComplete(query, parameters).endpoints(), -1, -1);
@@ -1463,9 +1503,9 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         }
         String completeReason = completeAnswerReason(query);
         if (completeReason != null) {
-            return completeFlightInfo(query, descriptor, completeReason);
+            return completeFlightInfo(query, descriptor, completeReason, context);
         }
-        Schema arrowSchema = schemaForQuery(query);
+        Schema arrowSchema = schemaForClient(schemaForQuery(query), context);
         try {
             // A client that tries locations in order may also get this node as a backup.
             QueryPlan plan = locationFailover(context)
@@ -1562,10 +1602,12 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
      * @param query client SQL
      * @param descriptor flight descriptor of the request
      * @param reason why the query cannot be answered in parts
+     * @param context call context
      * @return complete-answer plan
      * @throws FlightRuntimeException INVALID_ARGUMENT when no node can read every file
      */
-    private FlightInfo completeFlightInfo(String query, FlightDescriptor descriptor, String reason) {
+    private FlightInfo completeFlightInfo(String query, FlightDescriptor descriptor, String reason,
+            FlightProducer.CallContext context) {
         QueryPlan plan;
         try {
             plan = queryPlanner.planComplete(query, null);
@@ -1581,7 +1623,8 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         }
         LOGGER.info("node={} query=answeredCompletely mode=partial reason='{}' query='{}'",
                 LogUtil.node(), reason, query);
-        return new FlightInfo(completeSchemaFor(query), descriptor, plan.endpoints(), -1, -1);
+        return new FlightInfo(schemaForClient(completeSchemaFor(query), context), descriptor,
+                plan.endpoints(), -1, -1);
     }
 
     /**
@@ -1709,7 +1752,8 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
             String query = withSessionSchema(request.getQuery(), context);
             boolean complete = checkQuery(context == null ? null : context.peerIdentity(), query)
                     .restricted() || completeAnswer(context);
-            Schema arrowSchema = complete ? completeSchemaFor(query) : schemaForQuery(query);
+            Schema arrowSchema = schemaForClient(complete ? completeSchemaFor(query) : schemaForQuery(query),
+                    context);
             Schema parameterSchema = complete ? completeParameterSchemaFor(query) : new Schema(List.of());
             FlightSql.ActionCreatePreparedStatementResult result =
                     FlightSql.ActionCreatePreparedStatementResult.newBuilder()
@@ -1862,8 +1906,8 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         String query = handle.sql();
         boolean restricted = checkQuery(context == null ? null : context.peerIdentity(), query)
                 .restricted();
-        return new SchemaResult(restricted || completeAnswer(context)
-                ? completeSchemaFor(query, preparedParameters(handle)) : schemaForQuery(query));
+        return new SchemaResult(schemaForClient(restricted || completeAnswer(context)
+                ? completeSchemaFor(query, preparedParameters(handle)) : schemaForQuery(query), context));
     }
 
     @Override
@@ -1873,8 +1917,8 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
         boolean restricted = checkQuery(context == null ? null : context.peerIdentity(), query)
                 .restricted();
         LOGGER.debug("getSchemaStatement: {}", query);
-        return new SchemaResult(restricted || completeAnswer(context)
-                ? completeSchemaFor(query) : schemaForQuery(query));
+        return new SchemaResult(schemaForClient(restricted || completeAnswer(context)
+                ? completeSchemaFor(query) : schemaForQuery(query), context));
     }
 
     @Override

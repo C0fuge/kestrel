@@ -515,6 +515,19 @@ finished DuckDB result stream, so the slow endpoints of a query can be placed on
 rows= batches= sql='<first 80 characters>'` (`executeMs` = gate wait, execute and Arrow export; `firstBatchMs` -1
 without rows; declared secret values redacted). Off by default, as it adds a line per query.
 
+Query-result dictionaries are preserved by default. The stock Arrow Flight SQL JDBC19 driver reads
+physical dictionary indices instead of ENUM labels, including labels inside lists. An explicit
+`x-flight-dictionary-mode: decoded` call header requests ordinary value vectors and matching statement,
+prepared and plain-descriptor metadata. JDBC forwards the same URL property, for example
+`jdbc:arrow-flight-sql://localhost:32010?useEncryption=false&x-flight-dictionary-mode=decoded`.
+Set it consistently for all calls and deploy this support on every endpoint node. Missing headers and
+`encoded` preserve the existing representation; unknown or multiple values are refused. Actual decoded
+dictionary streams use additional per-batch Arrow value buffers and ordinary IPC copies even when zero-copy
+writes are configured. Plain streams keep their existing path. Producer buffer counters retain their
+existing meaning; they do not measure post-decoder buffers or network bytes. Parameter upload schemas and internal dictionary merge restrictions are unchanged;
+this option does not implement additional JDBC accessors for every Arrow complex type. The unmodified
+JDBC19 client is a test-only dependency and is not included in the server's runtime library set.
+
 Result streams can be sent with Arrow IPC body compression (Zstandard or LZ4 frames) for slow links. It is
 off unless asked: a client sends the call header `arrow-compression: zstd` or `lz4` (or `none`) on its DoGet
 calls, and must be able to decode compressed batches (pyarrow, ADBC C++/Go - both checked in CI by
