@@ -13,7 +13,9 @@ import shlex
 import shutil
 import statistics
 import subprocess
+import tempfile
 import time
+import zipfile
 
 
 SYSTEM = runpy.run_path(str(Path(__file__).with_name("benchmark-system.py")))
@@ -23,6 +25,96 @@ JVM = "-Xms512m -Xmx2g -XX:MaxDirectMemorySize=1g -XX:ActiveProcessorCount=4 -Du
 KIND_METRICS = ("queries", "qps", "p50_ms", "p95_ms", "p99_ms", "max_ms")
 DRAIN_SECONDS_PER_STEP = 30
 PLANNED_WORK_LIMIT_SECONDS = 1500
+NATIVE_MEMBER = "libduckdb_java.so_linux_amd64"
+NATIVE_MOUNT = "/native/duckdb_jdbc.jar"
+NATIVE_IDENTITY_SECONDS = 40
+
+
+def checked_native_jars(baseline, candidate):
+    """Require both explicit JARs and retain their actual driver/native payload identities."""
+    if baseline is None and candidate is None:
+        return None
+    if baseline is None or candidate is None:
+        raise ValueError("Both baseline and candidate native JAR inputs are required")
+    result = {}
+    for side, value in (("A", baseline), ("B", candidate)):
+        path = value.resolve(strict=True)
+        if not path.is_file():
+            raise ValueError("Native JAR input must be a regular file")
+        with path.open("rb") as source:
+            sha = hashlib.file_digest(source, "sha256").hexdigest()
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            if len(names) != len(set(names)) or "org/duckdb/DuckDBDriver.class" not in names or NATIVE_MEMBER not in names:
+                raise ValueError("Native JAR requires unique entries, one DuckDB driver and the Linux amd64 library")
+            with archive.open(NATIVE_MEMBER) as source:
+                native_sha = hashlib.file_digest(source, "sha256").hexdigest()
+        result[side] = {"path": path, "sha256": sha, "native_sha256": native_sha, "bytes": path.stat().st_size}
+    return result
+
+
+def prepare_native_jars(inputs, output):
+    """Snapshot explicit inputs and retain required ELF versions before starting containers."""
+    if inputs is None:
+        return None
+    result = {}
+    for side, value in inputs.items():
+        folder = output / "native-inputs" / side
+        folder.mkdir(parents=True)
+        path = folder / "duckdb_jdbc.jar"
+        with value["path"].open("rb") as source, path.open("xb") as target:
+            shutil.copyfileobj(source, target)
+        with path.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != value["sha256"]:
+                raise ValueError("Native JAR changed while its immutable snapshot was copied")
+        with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory(prefix="native-elf-") as temporary:
+            library = Path(temporary) / NATIVE_MEMBER
+            with archive.open(NATIVE_MEMBER) as source, library.open("xb") as target:
+                shutil.copyfileobj(source, target)
+            command_log(["readelf", "-h", "-V", str(library)], folder / "native-elf.txt")
+        result[side] = {**value, "path": path}
+        save_json(folder / "identity.json", {key: data for key, data in value.items() if key != "path"})
+    return result
+
+
+def native_arguments(value, runtime_sha=None):
+    """Override only Surefire's runtime classpath and request fail-closed fork identity checks."""
+    if value is None:
+        return []
+    return ["-Dmaven.test.dependency.excludes=org.duckdb:duckdb_jdbc",
+            "-Dmaven.test.additionalClasspath=" + NATIVE_MOUNT,
+            "-Dperf.nativeJar=" + NATIVE_MOUNT, "-Dperf.nativeJarSha256=" + value["sha256"],
+            "-Dperf.nativeLibrarySha256=" + value["native_sha256"],
+            *([] if runtime_sha is None else ["-Dperf.nativeRuntimeSha256=" + runtime_sha])]
+
+
+def verify_native_identity(folder, value, runtime_sha=None):
+    """Require actual Java-fork identity evidence before using a trial's timing samples."""
+    data = json.loads((folder / "native-identity.json").read_text())
+    if (data["jar_sha256"] != value["sha256"] or data["native_sha256"] != value["native_sha256"]
+            or data["driver_resources"] != "1" or data["native_version"] != "v1.5.6"
+            or data["native_source"] != "069cc9f9b5" or not re.fullmatch(r"[0-9a-f]{64}", data["runtime_sha256"])
+            or (runtime_sha is not None and data["runtime_sha256"] != runtime_sha)
+            or any((folder / (label + ".status.txt")).read_text() != "0\n"
+                   for label in ("native-mapped-elf", "native-runtime-elf"))
+            or (folder / "native-identity-verified.txt").read_text() != "verified before warmup\n"):
+        raise ValueError("Actual native fork identity differs from the common request")
+    return data["runtime_sha256"]
+
+
+def verify_common_native_classes(sources, output):
+    """Require identical compiled server and harness classes before comparing native payloads."""
+    inventories = {}
+    for side, source in sources.items():
+        paths = sorted({*source.glob("*/target/classes/**/*.class"),
+                        *(source / "flight-server/target/test-classes").rglob("*.class")})
+        if not paths:
+            raise ValueError("Native comparison requires compiled server and harness classes")
+        inventories[side] = {str(path.relative_to(source)): hashlib.sha256(path.read_bytes()).hexdigest()
+                             for path in paths}
+    save_json(output / "native-common-classes.json", inventories)
+    if inventories["A"] != inventories["B"]:
+        raise ValueError("Compiled server or harness classes differ between native variants")
 
 
 def checked_heavy_every(value):
@@ -247,7 +339,8 @@ def matching_answers(first, second):
     return len(common)
 
 
-def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_set, options):
+def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_set, options,
+                  native_jar=None, native_runtime_sha=None):
     """Run one dedicated container while retaining cgroup counters and full logs."""
     output.mkdir(parents=True)
     SYSTEM["save_host_snapshot"](output / "system-host-before.json", output)
@@ -261,10 +354,11 @@ def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_se
                "-v", str(output) + ":/output", "-v", str(data) + ":/data",
                "-v", str(output.parent / "container-passwd") + ":/etc/passwd:ro",
                "-v", str(output.parent / "container-group") + ":/etc/group:ro",
+               *([] if native_jar is None else ["-v", str(native_jar["path"]) + ":" + NATIVE_MOUNT + ":ro"]),
                "-v", str(cache) + ":/maven-cache", "-w", "/work", IMAGE,
                *SYSTEM["wrapped_trial"]([
                    "mvn", "-B", "-ntp", "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
-                   *arguments, *options])]
+                   *arguments, *options, *native_arguments(native_jar, native_runtime_sha)])]
     save_json(output / "command.json", command)
     process = None
     try:
@@ -305,6 +399,8 @@ def main():
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--baseline-native-jar", type=Path)
+    parser.add_argument("--candidate-native-jar", type=Path)
     args = parser.parse_args()
     rounds = int(os.environ.get("SCREEN_ROUNDS", "3"))
     seconds = int(os.environ.get("SCREEN_SECONDS", "15"))
@@ -323,8 +419,23 @@ def main():
     options = checked_options(os.environ.get("SCREEN_VARIANT_OPTIONS", ""))
     custom_warmup = warmup_seconds != 0 or warmup_mode != "legacy"
     require_warmup_harness(args.candidate.resolve(), warmup_seconds, warmup_mode)
+    native_inputs = checked_native_jars(args.baseline_native_jar, args.candidate_native_jar)
+    if native_inputs is not None:
+        if options:
+            raise ValueError("Native JAR comparisons require identical server options on both sides")
+        harness = args.candidate.resolve() / HARNESS
+        if (not (harness / "NativeJarIdentity.java").is_file()
+                or "NativeJarIdentity.verifyIfRequested()" not in
+                (harness / "SmallQueryThroughputPerfTest.java").read_text()):
+            raise ValueError("Native JAR inputs require the updated native identity harness")
+        # Existing A preflight and every ranked fork inspect two actual ELF files; the
+        # separate B identity-only server start also needs its ordinary setup allowance.
+        planned += (2 * rounds + 1) * NATIVE_IDENTITY_SECONDS + 60
+        if planned > PLANNED_WORK_LIMIT_SECONDS:
+            raise ValueError("Native identity preflight exceeds the planned work limit")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    native_inputs = prepare_native_jars(native_inputs, output)
     sources = {"A": args.baseline.resolve(), "B": args.candidate.resolve()}
     cache = Path.home() / ".m2/repository"
     cache.mkdir(parents=True, exist_ok=True)
@@ -336,6 +447,12 @@ def main():
     cpu_set = ",".join(map(str, affinity[:4]))
     commits = {side: subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
                for side, source in sources.items()}
+    if native_inputs is not None:
+        if commits["A"] != commits["B"]:
+            raise ValueError("Native JAR comparisons require the same server source commit")
+        for source in sources.values():
+            if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
+                raise ValueError("Native JAR comparisons require clean source checkouts before harness overlay")
     save_json(output / "screen.json", {"commits": commits, "rounds": rounds, "seconds": seconds,
               "variant": os.environ.get("SCREEN_VARIANT_NAME", "custom"),
               "clients": clients, "variant_options": options, "cpu_mode": mode, "cpu_set": cpu_set,
@@ -347,6 +464,10 @@ def main():
                   rounds, seconds, clients, warmup_seconds, warmup_mode),
               "drain_seconds_per_step": DRAIN_SECONDS_PER_STEP,
               "planned_work_limit_seconds": PLANNED_WORK_LIMIT_SECONDS,
+              **({} if native_inputs is None else {"native_jars": {
+                  side: {key: value for key, value in entry.items() if key != "path"}
+                  for side, entry in native_inputs.items()}, "native_identity_preflight_seconds": 60,
+                  "native_identity_per_existing_fork_seconds": NATIVE_IDENTITY_SECONDS}),
               "scope": "embedded server and clients share one JVM; screening ratios, not production QPS"})
     command_log(["lscpu"], output / "hardware.txt")
     command_log(["docker", "version"], output / "docker-version.txt")
@@ -359,6 +480,9 @@ def main():
         if not source.is_file():
             raise ValueError(f"Candidate lacks the raw measurement harness: {filename}")
         shutil.copyfile(source, sources["A"] / HARNESS / filename)
+    native_helper = sources["B"] / HARNESS / "NativeJarIdentity.java"
+    if native_helper.is_file():
+        shutil.copyfile(native_helper, sources["A"] / HARNESS / native_helper.name)
     identity = re.sub(r"[^A-Za-z0-9_.-]", "-", os.environ.get("GITHUB_RUN_ID", "local"))
     prefix = "opt-screen-" + identity + "-" + str(os.getpid())
     command_log(["docker", "run", "--rm", "--name", prefix + "-passwd", "--entrypoint", "cat", IMAGE,
@@ -373,6 +497,8 @@ def main():
         run_container(prefix + "-build-" + side.lower(), sources[side], output / ("build-" + side),
                       data, cache, ["package", "-DskipTests", "-Dcheckstyle.skip", "-Dspotbugs.skip"],
                       mode, cpu_set, [])
+    if native_inputs is not None:
+        verify_common_native_classes(sources, output)
     common = ["test", "-Pperf", "-Dgroups=perf", "-DexcludedGroups=", "-Djacoco.skip=true",
               "-Dtest=SmallQueryThroughputPerfTest", "-Dsurefire.failIfNoSpecifiedTests=false",
               "-Dcheckstyle.skip", "-Dspotbugs.skip", "-Dperf.threads=2", "-Dperf.shared=2:512MB",
@@ -380,7 +506,16 @@ def main():
     common += warmup_arguments(warmup_seconds, warmup_mode)
     # Generate and warm the exact data set before either ranked side; preserve this attempt too.
     run_container(prefix + "-preflight", sources["A"], output / "preflight", data, cache,
-                  common + ["-Dperf.clients=1", "-Dperf.seconds=3"], mode, cpu_set, [])
+                  common + ["-Dperf.clients=1", "-Dperf.seconds=3"], mode, cpu_set, [],
+                  **({} if native_inputs is None else {"native_jar": native_inputs["A"]}))
+    native_runtime = None
+    if native_inputs is not None:
+        native_runtime = verify_native_identity(output / "preflight", native_inputs["A"])
+        folder = output / "native-preflight-B"
+        run_container(prefix + "-native-preflight-b", sources["B"], folder, data, cache,
+                      common + ["-Dperf.clients=1", "-Dperf.seconds=3", "-Dperf.nativeIdentityOnly=true"],
+                      mode, cpu_set, [], native_jar=native_inputs["B"], native_runtime_sha=native_runtime)
+        verify_native_identity(folder, native_inputs["B"], native_runtime)
     if custom_warmup:
         verify_warmup_plan(output / "preflight", 3, [1], warmup_seconds, warmup_mode)
     measurements, evidence = [], []
@@ -391,7 +526,11 @@ def main():
             folder = output / f"r{index}-{side}"
             run_container(prefix + f"-r{index}-" + side.lower(), sources[side], folder, data, cache,
                           common + ["-Dperf.clients=" + ",".join(map(str, clients)), "-Dperf.seconds=" + str(seconds)],
-                          mode, cpu_set, options if side == "B" else [])
+                          mode, cpu_set, options if side == "B" else [],
+                          **({} if native_inputs is None else {"native_jar": native_inputs[side],
+                                                              "native_runtime_sha": native_runtime}))
+            if native_inputs is not None:
+                verify_native_identity(folder, native_inputs[side], native_runtime)
             if custom_warmup:
                 verify_warmup_plan(folder, seconds, clients, warmup_seconds, warmup_mode)
             pair[side] = summary_of(folder, clients)

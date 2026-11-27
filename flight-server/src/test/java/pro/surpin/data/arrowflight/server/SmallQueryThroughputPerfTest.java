@@ -179,6 +179,9 @@ class SmallQueryThroughputPerfTest {
      */
     static void measureAll(FlightSqlClient client, String mode, String server,
             ProducingStreamGate gate) throws Exception {
+        if (NativeJarIdentity.verifyIfRequested() && Boolean.getBoolean("perf.nativeIdentityOnly")) {
+            return;
+        }
         int seconds = Integer.parseInt(System.getProperty("perf.seconds", "15"));
         RunPlan plan = runPlan(System.getProperties(), seconds);
         FlightCallHeaders headers = new FlightCallHeaders();

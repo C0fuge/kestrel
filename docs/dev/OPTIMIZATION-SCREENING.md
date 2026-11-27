@@ -99,6 +99,51 @@ latency metrics; `paired-ratios.json` retains every paired ratio and its median.
 Missing kinds across A/B or rounds fail the comparison. Inspect the short-query tails
 independently: aggregate QPS gains can conceal a short-query p95/p99/max regression.
 A QPS gain with worse tails is a tradeoff, never promoted automatically.
+
+## Optional native JAR inputs
+
+The Python runner accepts paired `--baseline-native-jar` and `--candidate-native-jar`
+paths. This is a local runner interface; the workflow does not yet download native
+artifacts or expose these inputs. Both paths are mandatory together. The inputs must
+be JARs with unique entries, one DuckDB driver entry and the Linux amd64 JNI payload.
+Their exact JAR/native hashes and immutable snapshots are retained, along with
+`readelf -h -V` output for each input library. The host and trial image must provide
+`readelf`; failed or unreadable identities stop the comparison.
+
+Native comparisons require two clean checkouts of the same server commit and no
+candidate-only options. Both existing package builds run against the declared stock
+dependency; compiled server and harness class hashes must match before any trial.
+Only Surefire's runtime classpath changes: the stock DuckDB dependency is excluded
+with `maven.test.dependency.excludes=org.duckdb:duckdb_jdbc`, and the requested JAR is
+appended with `maven.test.additionalClasspath=/native/duckdb_jdbc.jar`. Both variants
+use that identical read-only container mount path. No POM, dependency version or
+shared Maven cache artifact is rewritten.
+
+The optional `NativeJarIdentity` helper executes in the actual workload JVM before
+the first warmup loop. It requires exactly one driver class resource, the requested
+CodeSource path/JAR hash, the actual mapped JNI hash, and native version/source
+`v1.5.6`/`069cc9f9b5`. It records the actual mapped libstdc++ file/hash and inspects
+both mapped ELF files, rather than treating a compiler's linker script as a runtime.
+Missing, ambiguous or unreadable mappings fail closed. An additional B identity-only
+server start checks the common libstdc++ hash before any ranked A/B round, and skips
+all warmup/measurement loops even with custom warmup controls. Every ranked fork must
+match that same runtime identity. Each existing A-preflight/ranked fork reserves
+forty additional seconds for the bounded ELF inspections; B's separate identity-only
+start reserves sixty seconds including setup. These allowances count toward the
+existing twenty-five-minute planned-work limit and can require fewer rounds/clients.
+With no native inputs, no mount, override, identity probe, extra preflight
+or budget reservation is added.
+
+This gate establishes loaded identities, not complete native compatibility. Before
+using it, all stock/GCC/Clang correctness smokes must pass in the actual chosen trial
+runtime with identical signed extension bytes. GCC/Clang non-native JAR entries must
+also match; stock/rebuilt Java bytecode differences remain a packaging confound unless
+separately removed and revalidated. Those are external prerequisites, not checks this
+runner has already performed. No compiler variant is adopted or ranked automatically.
+The existing raw collectors, answer gates and scope limits remain: embedded client
+CPU is included, Arrow buffer bytes are not wire bytes, startup stages do not prove
+cold JNI-load time, and a configured warmup duration does not prove steady state.
+
 Concise phase-start messages appear in the Actions console; complete Maven logs stay
 in each phase's artifact directory.
 
