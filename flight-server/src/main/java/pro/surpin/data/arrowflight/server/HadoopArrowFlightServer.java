@@ -387,6 +387,11 @@ public class HadoopArrowFlightServer {
         }
         if (component != null) {
             try {
+                component.executionService().close();
+            } catch (Exception e) {
+                LOGGER.error("Error closing query execution copy cache", e);
+            }
+            try {
                 component.authorization().close();
             } catch (Exception e) {
                 LOGGER.error("Error closing authorization provider", e);

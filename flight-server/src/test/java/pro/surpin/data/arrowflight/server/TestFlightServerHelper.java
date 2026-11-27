@@ -218,6 +218,13 @@ public class TestFlightServerHelper implements AutoCloseable {
         } catch (Exception e) {
             failures.add(e);
         }
+        try {
+            if (executionService != null) {
+                executionService.close();
+            }
+        } catch (Exception e) {
+            failures.add(e);
+        }
         duckDbIoPool.shutdownNow();
         executionIoPool.shutdownNow();
         try {

@@ -71,7 +71,7 @@ import java.math.BigDecimal;
 /**
  * Orchestrates query execution through DuckDB.
  */
-public final class ExecutionService {
+public final class ExecutionService implements AutoCloseable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ExecutionService.class);
     private static final String FILES_TIMING_PREFIX = "files=";
@@ -108,6 +108,8 @@ public final class ExecutionService {
     private final boolean widenUnsigned;
     /** Node-local copies of files only whole-file holders read; made on first use. */
     private LocalCopyCache localCopyCache;
+    /** Whether this service has released its owned copy cache. */
+    private boolean copyCacheClosed;
     /** Footer stubs of sample files kept across describes; made on first use. */
     private pro.surpin.data.arrowflight.server.duckdb.FooterStubCache footerStubCache;
 
@@ -2995,9 +2997,12 @@ public final class ExecutionService {
      * Returns the node-local copy cache, made on first use below the DuckDB temp root.
      *
      * @return cache
-     * @throws IOException when its directory cannot be created
+     * @throws IOException when the cache is closed or its directory cannot be created
      */
     private synchronized LocalCopyCache localCopyCache() throws IOException {
+        if (copyCacheClosed) {
+            throw new IOException("Execution service copy cache is closed");
+        }
         if (localCopyCache == null) {
             DataStore store = parquetAdapter.dataStore();
             long maxBytes = ConfigAdapter.hdfsLocalCopyMaxBytes();
@@ -3026,6 +3031,18 @@ public final class ExecutionService {
             }
         }
         return localCopyCache;
+    }
+
+    /** Closes the owned copy cache without creating it or closing the borrowed I/O executor. */
+    @Override
+    public synchronized void close() {
+        if (copyCacheClosed) {
+            return;
+        }
+        copyCacheClosed = true;
+        if (localCopyCache != null) {
+            localCopyCache.close();
+        }
     }
 
     /**

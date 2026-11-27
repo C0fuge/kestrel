@@ -9,6 +9,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Stopping execution closes its owned copy cache before adapter cleanup, preventing delayed
+  copies from recreating temporary files after their request ends.
 - Statement and prepared metadata describe ENUM dictionary values with their Arrow value types,
   matching DoGet for nested and empty enum results.
 - Direct DuckDB Arrow result streams send their dictionaries with the schema, fixing ENUM

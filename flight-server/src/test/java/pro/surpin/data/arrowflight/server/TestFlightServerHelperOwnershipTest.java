@@ -6,11 +6,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.arrow.flight.sql.FlightSqlClient;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import pro.surpin.data.arrowflight.server.storage.LocalCopyCache;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -18,7 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /** Verifies a plain-local helper closes the exact background resources it creates. */
 @Tag("integration")
@@ -26,6 +30,43 @@ class TestFlightServerHelperOwnershipTest {
 
     @TempDir
     Path directory;
+
+    /**
+     * Checks helper-owned copies close before their adapter and both shared I/O executors.
+     *
+     * @throws Exception on fixture setup or teardown failure
+     */
+    @Test
+    void closeReleasesCopyCacheBeforeAdapterAndIoPools() throws Exception {
+        TestFlightServerHelper helper = TestFlightServerHelper.builder()
+                .dataDir(directory.toString()).start();
+        ExecutorService adapterIo = helper.duckDbAdapter.ioPool();
+        ExecutorService executionIo = null;
+        ExecutorService reaper = null;
+        boolean closed = false;
+        try {
+            executionIo = executor(helper.executionService, "ioPool");
+            reaper = executor(helper.duckDbAdapter, "sessionReaper");
+            ExecutorService executionPool = executionIo;
+            ExecutorService adapterReaper = reaper;
+            LocalCopyCache cache = mock(LocalCopyCache.class);
+            Field cacheField = helper.executionService.getClass().getDeclaredField("localCopyCache");
+            cacheField.setAccessible(true);
+            cacheField.set(helper.executionService, cache);
+            AtomicBoolean beforeDependencies = new AtomicBoolean();
+            doAnswer(call -> {
+                beforeDependencies.set(!adapterIo.isShutdown() && !executionPool.isShutdown()
+                        && !adapterReaper.isShutdown());
+                return null;
+            }).when(cache).close();
+            helper.close();
+            closed = true;
+            verify(cache).close();
+            assertTrue(beforeDependencies.get(), "cache closes before either I/O pool or adapter reaper");
+        } finally {
+            cleanup(helper, closed, reaper, adapterIo, executionIo);
+        }
+    }
 
     /** Verifies local helpers stop their adapter reaper and both helper-owned I/O executors. */
     @Test
