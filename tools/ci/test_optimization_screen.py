@@ -41,6 +41,72 @@ class OptimizationScreenTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Linux amd64"):
                 SCREEN.checked_native_jars(path, path)
 
+    def test_jdbc_class_inventory_describes_equal_changed_and_missing_entries(self):
+        """Whole-JAR controls retain Java-class differences rather than rejecting valid stock variants."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = {}
+            payloads = {"A": {"driver.class": b"same", "changed.class": b"old", "only-A.class": b"A"},
+                        "B": {"driver.class": b"same", "changed.class": b"new", "only-B.class": b"B"}}
+            for side, values in payloads.items():
+                path = root / (side + ".jar")
+                with zipfile.ZipFile(path, "w") as archive:
+                    for name, value in values.items():
+                        archive.writestr(name, value)
+                    archive.writestr("META-INF/MANIFEST.MF", "different manifest " + side)
+                inputs[side] = {"path": path}
+            result = SCREEN.inventory_jdbc_classes(inputs, root / "classes.json")
+            self.assertEqual({"unchanged": 1, "changed": 1, "A_only": 1, "B_only": 1}, result["counts"])
+            self.assertEqual(["driver.class"], result["unchanged"])
+            self.assertEqual(["changed.class"], result["changed"])
+            self.assertEqual(["only-A.class"], result["A_only"])
+            self.assertEqual(["only-B.class"], result["B_only"])
+            self.assertEqual(hashlib.sha256(b"old").hexdigest(), result["entries"]["A"]["changed.class"])
+            self.assertNotIn("META-INF/MANIFEST.MF", result["entries"]["A"])
+            same = SCREEN.inventory_jdbc_classes({"A": inputs["A"], "B": inputs["A"]}, root / "same.json")
+            self.assertEqual({"unchanged": 3, "changed": 0, "A_only": 0, "B_only": 0}, same["counts"])
+
+    def test_native_summary_names_both_payloads_and_requires_actual_common_runtime(self):
+        """Native summaries distinguish equal server commits while the historical summary gets no new lines."""
+        self.assertEqual([], SCREEN.native_summary_lines(None, None))
+        inputs = {"A": {"sha256": "a" * 64, "native_sha256": "b" * 64},
+                  "B": {"sha256": "c" * 64, "native_sha256": "d" * 64}}
+        text = "\n".join(SCREEN.native_summary_lines(inputs, "e" * 64))
+        for value in ("a" * 64, "b" * 64, "c" * 64, "d" * 64, "e" * 64):
+            self.assertIn(value, text)
+        self.assertIn("whole-JAR variant screening", text)
+        self.assertIn("differences are allowed", text)
+        self.assertIn("external correctness smokes", text)
+        self.assertIn("jdbc-class-entries.json", text)
+        with self.assertRaisesRegex(ValueError, "verified common runtime"):
+            SCREEN.native_summary_lines(inputs, None)
+
+    def test_jdbc_inventory_reads_snapshots_after_the_caller_path_changes(self):
+        """A mutable original JAR cannot rewrite the class identities of an already accepted snapshot."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = {}
+            for side in ("A", "B"):
+                paths[side] = root / (side + ".jar")
+                with zipfile.ZipFile(paths[side], "w") as archive:
+                    archive.writestr("org/duckdb/DuckDBDriver.class", b"same class")
+                    archive.writestr(SCREEN.NATIVE_MEMBER, b"native")
+            inputs = SCREEN.checked_native_jars(paths["A"], paths["B"])
+
+            def inspect(command, path):
+                """Change the caller's A path only after its immutable snapshot was accepted."""
+                path.write_text("mock ELF inspection")
+                if path.parent.name == "A":
+                    paths["A"].write_bytes(b"caller replaced the input")
+
+            with mock.patch.object(SCREEN, "command_log", side_effect=inspect):
+                snapshots = SCREEN.prepare_native_jars(inputs, root / "output")
+            result = json.loads((root / "output/native-inputs/jdbc-class-entries.json").read_text())
+            self.assertEqual({"unchanged": 1, "changed": 0, "A_only": 0, "B_only": 0}, result["counts"])
+            self.assertEqual(inputs["A"]["sha256"], hashlib.sha256(snapshots["A"]["path"].read_bytes()).hexdigest())
+            self.assertEqual(hashlib.sha256(b"same class").hexdigest(),
+                             result["entries"]["A"]["org/duckdb/DuckDBDriver.class"])
+
     def test_native_identity_rejects_wrong_actual_payload_runtime_and_source(self):
         """A successful process alone cannot turn another loaded native library into ranked data."""
         with tempfile.TemporaryDirectory() as directory:
@@ -186,6 +252,10 @@ class OptimizationScreenTest(unittest.TestCase):
                 if not wrong_runtime:
                     self.assertEqual(["r1-A", "r1-B"], names[4:])
                     self.assertTrue(all(kwargs["native_runtime_sha"] == "c" * 64 for _, kwargs in calls[4:]))
+                    summary_text = (root / "output/summary.md").read_text()
+                    self.assertIn("Native payloads (whole-JAR variant screening)", summary_text)
+                    self.assertIn("c" * 64, summary_text)
+                    self.assertIn(calls[2][1]["native_jar"]["sha256"], summary_text)
 
     def test_native_inputs_reject_old_harness_options_and_excessive_identity_budget(self):
         """Opt-in native work fails before containers when common source or workload bounds cannot hold."""
@@ -511,6 +581,7 @@ class OptimizationScreenTest(unittest.TestCase):
                 self.assertEqual(1, args[5].count("-Dperf.heavyEvery=8"))
                 self.assertEqual(["-Dperf.producingStreams=2"] if args[2].name.endswith("-B") else [], args[8])
             self.assertTrue((root / "output/paired-ratios.json").is_file())
+            self.assertNotIn("Native payloads", (root / "output/summary.md").read_text())
             checks = [(call.args[0].name, *call.args[1:]) for call in verify_plan.call_args_list]
             return trials, checks, json.loads((root / "output/screen.json").read_text())
 

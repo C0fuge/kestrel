@@ -74,7 +74,46 @@ def prepare_native_jars(inputs, output):
             command_log(["readelf", "-h", "-V", str(library)], folder / "native-elf.txt")
         result[side] = {**value, "path": path}
         save_json(folder / "identity.json", {key: data for key, data in value.items() if key != "path"})
+    inventory_jdbc_classes(result, output / "native-inputs" / "jdbc-class-entries.json")
     return result
+
+
+def inventory_jdbc_classes(inputs, output):
+    """Describe JDBC class bytes in both immutable snapshots without rejecting package differences."""
+    entries = {}
+    for side, value in inputs.items():
+        with zipfile.ZipFile(value["path"]) as archive:
+            entries[side] = {}
+            for name in sorted(archive.namelist()):
+                if name.endswith(".class"):
+                    with archive.open(name) as source:
+                        entries[side][name] = hashlib.file_digest(source, "sha256").hexdigest()
+    first, second = entries["A"], entries["B"]
+    shared = first.keys() & second.keys()
+    differences = {"unchanged": sorted(name for name in shared if first[name] == second[name]),
+                   "changed": sorted(name for name in shared if first[name] != second[name]),
+                   "A_only": sorted(first.keys() - second.keys()), "B_only": sorted(second.keys() - first.keys())}
+    result = {"scope": "JDBC .class entries only; resources, manifests and service metadata are not compared",
+              "policy": "Descriptive whole-JAR variant comparison; differences are not rejected",
+              "entries": entries, **differences, "counts": {key: len(value) for key, value in differences.items()}}
+    save_json(output, result)
+    return result
+
+
+def native_summary_lines(inputs, runtime_sha):
+    """Identify optional native payloads without changing legacy summary text."""
+    if inputs is None:
+        return []
+    if runtime_sha is None or not re.fullmatch(r"[0-9a-f]{64}", runtime_sha):
+        raise ValueError("Native summary requires the verified common runtime hash")
+    return ["", "Native payloads (whole-JAR variant screening):", "",
+            "| Side | JDBC JAR SHA-256 | Mapped JNI SHA-256 |", "|---|---|---|",
+            *[f"| {side} | `{inputs[side]['sha256']}` | `{inputs[side]['native_sha256']}` |" for side in ("A", "B")],
+            "", f"Common mapped libstdc++ SHA-256: `{runtime_sha}`.",
+            "JDBC `.class` entry hashes and unchanged/changed/A-only/B-only lists/counts: "
+            "`native-inputs/jdbc-class-entries.json` (descriptive; differences are allowed).",
+            "Compiler attribution still requires matching Java entries, control of other package differences "
+            "and external correctness smokes in the actual trial runtime."]
 
 
 def native_arguments(value, runtime_sha=None):
@@ -545,7 +584,8 @@ def main():
              "Embedded server and clients share four CPUs and one JVM. Absolute QPS is not a production estimate.",
              "", f"A: `{commits['A']}`; B: `{commits['B']}`; CPU mode: `{mode}`; heavy interval: `{heavy_every}`.", "",
              f"Common warmup: `{warmup_mode}`, duration `{warmup_seconds or 'auto'}` seconds; "
-             "the resolved plan is retained for every attempt.", "",
+             "the resolved plan is retained for every attempt.",
+             *native_summary_lines(native_inputs, native_runtime), "",
              "| Clients | QPS ratio | p95 ratio | p99 ratio | CPU/query ratio |", "|---:|---:|---:|---:|---:|"]
     for concurrency in clients:
         key = str(concurrency)

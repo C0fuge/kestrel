@@ -144,6 +144,16 @@ The existing raw collectors, answer gates and scope limits remain: embedded clie
 CPU is included, Arrow buffer bytes are not wire bytes, startup stages do not prove
 cold JNI-load time, and a configured warmup duration does not prove steady state.
 
+Native-mode Markdown also names each A/B JAR and mapped JNI SHA-256 and the common
+mapped libstdc++ SHA-256. `native-inputs/jdbc-class-entries.json` inventories every
+JDBC `.class` entry name/hash from the immutable JAR snapshots, with sorted
+unchanged/changed/A-only/B-only lists and counts. These differences are descriptive
+and do not reject stock/rebuilt package controls. Resources, manifests and service
+metadata are outside this class-only inventory. A compiler attribution requires
+matching Java entries, control of other package differences and the external runtime
+smokes; a whole-JAR variant result alone cannot supply that attribution. Legacy
+Markdown receives no additional native section.
+
 Concise phase-start messages appear in the Actions console; complete Maven logs stay
 in each phase's artifact directory.
 
