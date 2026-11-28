@@ -41,6 +41,7 @@ ANSWERS = {"jdbc_types": (1, "3d935bc5ed35e2e0"), "arrow_types": (1, "3d935bc5ed
            "snappy_jdbc": (128, "d814e1d9a8012e52"), "snappy_arrow": (128, "d814e1d9a8012e52"),
            "native_extensions": (128, "d814e1d9a8012e52"), "source_version": (1, "9abf82c842a008b6"),
            "cancel_and_reuse": (1, "616fa64e259babae")}
+SIGNED_EXTENSIONS = ("avro", "httpfs", "iceberg")
 UPSTREAM = ("test_connection", "test_execute_exception", "test_multiple_statements_execution")
 
 
@@ -134,7 +135,7 @@ def shared_extensions(common):
     root = common / "extensions"
     root.mkdir()
     result = {}
-    for name in ("httpfs", "iceberg"):
+    for name in SIGNED_EXTENSIONS:
         archive = root / (name + ".duckdb_extension.gz")
         download("https://extensions.duckdb.org/v1.5.6/linux_amd64/" + archive.name, archive)
         native = root / (name + ".duckdb_extension")
@@ -143,6 +144,17 @@ def shared_extensions(common):
         result[name] = {"sha256": digest(native), "bytes": native.stat().st_size,
                         "signature_check": "Required by each stock/GCC/Clang LOAD; never bypassed"}
     save(common / "shared-extensions.json", result)
+
+
+def verify_shared_extensions(common):
+    """Require every signed dependency payload to remain identical after each smoke attempt."""
+    shared = json.loads((common / "shared-extensions.json").read_text())
+    if set(shared) != set(SIGNED_EXTENSIONS):
+        raise ValueError("Shared signed extension set differs")
+    for name in SIGNED_EXTENSIONS:
+        path = common / "extensions" / (name + ".duckdb_extension")
+        if not path.is_file() or digest(path) != shared[name]["sha256"]:
+            raise ValueError("Shared signed extension bytes changed during smoke: " + name)
 
 
 def verify_upstream(root):
@@ -380,8 +392,11 @@ def verify_smoke(evidence):
         raise ValueError("Cancellation/termination ordering is unproven")
     native_limit_rows(root / "native-limits.tsv")
     extensions = json.loads((evidence.parent / "common/shared-extensions.json").read_text())
-    for name in ("httpfs", "iceberg"):
-        loaded = json.loads((root / (name + "-loaded.json")).read_text())
+    for name in SIGNED_EXTENSIONS:
+        path = root / (name + "-loaded.json")
+        if name not in extensions or not path.is_file():
+            raise ValueError("Missing mapped signed extension proof: " + name)
+        loaded = json.loads(path.read_text())
         if loaded.get("sha256") != extensions[name]["sha256"]:
             raise ValueError("Mapped extension differs from shared signed byte set")
     verify_upstream(root)
@@ -482,10 +497,7 @@ def main():
                 current = digest(common / "fixture.parquet")
                 if compiler != "gcc" and current != corpus_sha:
                     raise ValueError("Candidate changed the common baseline-written corpus")
-                shared = json.loads((common / "shared-extensions.json").read_text())
-                if any(digest(common / "extensions" / (name + ".duckdb_extension")) != shared[name]["sha256"]
-                       for name in ("httpfs", "iceberg")):
-                    raise ValueError("Shared signed extension bytes changed during smoke")
+                verify_shared_extensions(common)
             except Exception as error:
                 failed.append(compiler)
                 save(output / (compiler + "-smoke-failure.json"), {"error_type": type(error).__name__, "message": str(error)})

@@ -71,6 +71,13 @@ a performance ranking, steady-state proof or adoption/deployment approval.
 They describe the recorded hosted-runner/JDK runtime; a different benchmark image
 still needs its own compatibility checks before timing those binaries there.
 
+The sibling engine-build path also provisions Avro before httpfs/Iceberg, requires
+all three mapped hashes in its common validator, and checks all three shared payloads
+after every smoke. A focused supplier-to-Java contract test prevents the required-name
+lists from drifting again. Its existing direct versioned download URLs remain in use;
+this companion fix does not claim those network downloads or a fresh engine-build
+workflow have been exercised. Default preflight still performs no engine build/smoke.
+
 ## Native build provenance
 
 Before building, the runner retains both tag API responses, the immutable-commit

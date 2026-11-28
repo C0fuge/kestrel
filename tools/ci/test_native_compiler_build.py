@@ -5,6 +5,7 @@ import io
 import csv
 import json
 import subprocess
+import re
 from pathlib import Path
 import sys
 import tarfile
@@ -534,9 +535,18 @@ class NativeCompilerBuildTest(unittest.TestCase):
         (smoke / "native-limits.tsv").write_text(limits)
         common = root.parent / "common"
         common.mkdir(exist_ok=True)
-        BUILD.save(common / "shared-extensions.json", {name: {"sha256": name * 64} for name in ("httpfs", "iceberg")})
-        for name in ("httpfs", "iceberg"):
-            BUILD.save(smoke / (name + "-loaded.json"), {"sha256": name * 64})
+        if not (common / "shared-extensions.json").is_file():
+            folder = common / "extensions"
+            folder.mkdir()
+            shared = {}
+            for name in BUILD.SIGNED_EXTENSIONS:
+                path = folder / (name + ".duckdb_extension")
+                path.write_bytes(name.encode())
+                shared[name] = {"sha256": BUILD.digest(path)}
+            BUILD.save(common / "shared-extensions.json", shared)
+        shared = json.loads((common / "shared-extensions.json").read_text())
+        for name in BUILD.SIGNED_EXTENSIONS:
+            BUILD.save(smoke / (name + "-loaded.json"), {"sha256": shared[name]["sha256"]})
         for name in BUILD.UPSTREAM:
             (smoke / ("upstream-" + name + ".log")).write_text("TestDuckDBJDBC#" + name + " success in 0 seconds\nOK\n")
             (smoke / ("upstream-" + name + "-status.txt")).write_text("0\n")
@@ -556,6 +566,52 @@ class NativeCompilerBuildTest(unittest.TestCase):
             writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
+
+    def test_shared_supplier_matches_java_load_contract_and_all_three_validation_gates(self):
+        """Avro cannot disappear between the download supplier, explicit Java LOAD and post-smoke checks."""
+        source = (Path(__file__).parent / "native-compiler/NativeCompilerSmoke.java").read_text()
+        loaded = re.search(r'for \(String extension : List\.of\(([^)]+)\)\)', source).group(1)
+        self.assertEqual(BUILD.SIGNED_EXTENSIONS, tuple(re.findall(r'"([^\"]+)"', loaded)))
+        for mutation in (None, "missing-payload", "changed-payload", "missing-loaded", "different-loaded", "missing-manifest"):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp) / "gcc"
+                root.mkdir()
+                common = root.parent / "common"
+                common.mkdir()
+                requested = []
+
+                def download(url, path):
+                    """Supply tiny gzip fixtures while retaining every requested dependency name."""
+                    name = path.name.removesuffix(".duckdb_extension.gz")
+                    requested.append(name)
+                    self.assertEqual("https://extensions.duckdb.org/v1.5.6/linux_amd64/" + path.name, url)
+                    path.write_bytes(BUILD.gzip.compress(name.encode()))
+
+                with mock.patch.object(BUILD, "download", side_effect=download):
+                    BUILD.shared_extensions(common)
+                self.assertEqual(list(BUILD.SIGNED_EXTENSIONS), requested)
+                self.write_smoke_rows(root, self.smoke_fixture(root))
+                path = common / "extensions/avro.duckdb_extension"
+                if mutation == "missing-payload":
+                    path.unlink()
+                elif mutation == "changed-payload":
+                    path.write_bytes(b"changed signed dependency")
+                elif mutation == "missing-loaded":
+                    (root / "smoke/avro-loaded.json").unlink()
+                elif mutation == "different-loaded":
+                    (root / "smoke/avro-loaded.json").write_text('{"sha256":"different"}')
+                elif mutation == "missing-manifest":
+                    shared = json.loads((common / "shared-extensions.json").read_text())
+                    del shared["avro"]
+                    (common / "shared-extensions.json").write_text(json.dumps(shared))
+                if mutation:
+                    with self.assertRaises(ValueError):
+                        BUILD.verify_smoke(root)
+                        BUILD.verify_shared_extensions(common)
+                else:
+                    BUILD.verify_smoke(root)
+                    BUILD.verify_shared_extensions(common)
+                    self.assertTrue((root / "smoke/verified.json").is_file())
 
     def test_smoke_gate_requires_every_slot_actual_native_and_fixed_answers(self):
         """Missing, duplicated, failed or identically wrong answers cannot pass the smoke gate."""
