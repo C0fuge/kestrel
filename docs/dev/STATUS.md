@@ -1,55 +1,70 @@
 # Server development status (cloud + local)
 
-## Current checkpoint (2026-11-27)
+## Current checkpoint (2026-11-28)
 
-Latest integration `ca8bdd69` aligns statement and prepared dictionary metadata with
-DoGet, closes the test server helper's owned adapter and I/O pools, and pins Maven
-plugin resolution in catalog fixture checks. It contains the runtime/test code from
-`394e1b86` plus the independently checked catalog workflow from `b8fc8ef4`.
-Both PR heads were integrated locally with verified author/committer metadata.
+Integration `0b7c1ba3` adds explicit decoded dictionary query results, execution-owned
+copy-cache shutdown and verified optional native-JAR screening inputs.
+[PR 11](https://github.com/C0fuge/kestrel/pull/11) was integrated by a local
+fast-forward after source, author/committer metadata and independent reviews passed.
 
-[Full Dev CI 46061761988](https://github.com/C0fuge/kestrel/actions/runs/46061761988)
-passed on exact `394e1b86`: 2,143 tests, zero failures/errors and one unchanged JDBC
-skip. All 275 previous class reports/counts/multiplicities are unchanged; six
-metadata and two helper-ownership regressions are added. All 14 module totals
-match with only those eight additions. The 16 Checkstyle and 15 SpotBugs module
-results are clean. Both direct-memory concurrency gates return 48/48 exact
-answers; both 100M-group scopes return exact answers with zero OOM kills.
-The original 19-entry log ZIP passed CRC/hash checks.
+[Final full CI 46185215179](https://github.com/C0fuge/kestrel/actions/runs/46185215179)
+passed on that exact commit: **2,174 tests, zero failures/errors and one unchanged
+JDBC scanner-extension skip**. All 276 unchanged class reports retain their counts
+and multiplicities; the existing helper adds one case and six new classes add
+30 cases. There are 283 class reports and 14 module totals. All 16 Checkstyle and
+15 SpotBugs module results are clean. The three standalone gates pass all four
+answers: 48/48 exact merged answers at both direct-memory limits and exact
+100M-group answers in both memory scopes, with zero OOM kills. The original
+19-entry logs ZIP passed CRC and SHA-256 checks; no XML artifact is uploaded by
+the workflow on success, so this is explicitly a log-based verification.
 
-Dictionary descriptions now recursively use value types while the provider is
-live, preserving field/schema metadata and index encoding without loading data
-batches. Five statement/prepared metadata surfaces agree with real native DoGet
-for ordinary, empty and nested enum results in both result modes. The actual
-JDBC 19 driver still reads dictionary indices as values; general JDBC dictionary
-decoding and specialized dictionary merge support are separate work.
+Query clients can request `x-flight-dictionary-mode=decoded`. Result metadata and
+DoGet then use ordinary value vectors, including the exercised nested and empty
+results. Encoded requests retain their existing path; parameter schemas and
+specialized merge restrictions are unchanged. Decoded dictionary batches use
+regular IPC copies and additional Arrow buffers. Actual JDBC 19 Statement and
+PreparedStatement enum/list getters pass through a separate endpoint. That
+unmodified standalone driver runs in a bounded child JVM rather than contributing
+its shaded Netty version resources to the parent server test classpath. The
+server dependency floor and its assertions are unchanged. Delayed LZ4/Zstd
+consumption and active cancellation/actual producer-return ownership also pass.
 
-The test helper owns its plain-local adapter and two I/O executors. Its cleanup
-now stops those resources, preserves the primary error and later distinct errors,
-and restores consumed interruption after completing cleanup. Deterministic
-before/after regressions cover the reaper leak and a later interrupted wait.
-This is test-fixture ownership; production shutdown behavior is unchanged.
+ExecutionService now closes its own lazy copy cache after transport/distributed
+termination and before adapter/store teardown. It does not create a cache during
+close, and closing the service prevents late cache creation/publication. The
+borrowed I/O executor remains separately owned. This does not claim that every
+Flight worker or detached I/O task has terminated; broader shutdown ownership is
+separate work.
 
-[Focused catalog check 46061505473](https://github.com/C0fuge/kestrel/actions/runs/46061505473)
-passes after pinning four existing Maven plugin calls to full coordinates.
-Spark fixtures yield 40 exact Python answers and two allowed refusals, with both
-extensions loaded. The complete Paimon/Hudi job ran; other catalog jobs were
-intentionally skipped by the new explicit manual scope. Push/default runs retain
-the entire matrix. Detailed Java refusal probes remain observational and include
-operations that get through; this success is not a universal isolation claim.
-Final main Dev/Catalogs push checks are separate from this focused result.
+Optional paired native-JAR inputs require the same server source/options/classes
+and verify actual driver JAR, mapped JNI and real libstdc++ identities before
+warmup. Class-entry differences are reported separately from native payloads.
+Existing defaults stay unchanged. Correctness in the chosen runtime and measured
+whole-workload results are prerequisites for any compiler/dependency adoption.
 
-Earlier integration `75a99c5e` fixes direct dictionary delivery and terminal
-local-copy cache acquisitions, and adds opt-in common warmup/deadline controls.
-Its [full CI 46057454442](https://github.com/C0fuge/kestrel/actions/runs/46057454442)
-and [main CI 46059723459](https://github.com/C0fuge/kestrel/actions/runs/46059723459)
-both passed 2,135 tests with zero failures/errors and one unchanged JDBC skip.
-Earlier optional CPU timing, typed TPC-H/restart checks and raw telemetry remain;
-disabled stream timing creates no CPU sampler or counter reads. Rejected literal
-rewrites and schema IPC caches are absent. See [CPU timing](STREAM-TIMING-CPU.md),
+Main push checks are separate and currently pending:
+[Dev CI 46187338076](https://github.com/C0fuge/kestrel/actions/runs/46187338076),
+[Catalogs CI 46187338042](https://github.com/C0fuge/kestrel/actions/runs/46187338042).
+No release package, production deployment or throughput improvement is claimed.
+
+### Previous integration
+
+Integration `ca8bdd69` aligned statement/prepared dictionary descriptions with
+DoGet, closed the test helper's owned adapter and I/O pools, and pinned four Maven
+plugin calls in catalog checks. Its final and main Dev checks passed 2,143 tests,
+zero failures/errors and one unchanged skip. Its main
+[Catalogs CI 46063789922](https://github.com/C0fuge/kestrel/actions/runs/46063789922)
+passed all 12 configured jobs, including the full catalog matrix. Detailed Java
+refusal probes remain observational and include operations that get through;
+this success is not a universal isolation claim.
+
+Earlier `75a99c5e` fixes direct dictionary delivery and terminal cache acquisitions,
+and adds opt-in common warmup/deadline controls. Optional CPU timing, typed
+TPC-H/restart checks and raw telemetry remain; disabled stream timing creates no
+CPU sampler or counter reads. Rejected literal rewrites and schema IPC caches are
+absent. See [CPU timing](STREAM-TIMING-CPU.md),
 [screening](OPTIMIZATION-SCREENING.md), [TPC-H telemetry](TPCH-TELEMETRY.md) and the
 [literal coercion counterexample](LITERAL-COERCION-REJECTION-2026-11-27.md).
-No throughput gain, release package or production deployment is claimed.
 
 ### Direct dictionary streams
 
@@ -59,7 +74,8 @@ Three real Flight regressions failed with a null-provider exception before the f
 six regular/zero-copy streams now pass, covering nulls, nested enum lists, empty
 results and multiple one-row batches. Fast CI also passed all 130 selected adapter,
 retry, counter and dictionary tests. Specialized copy/merge/distributed dictionary
-restrictions are unchanged; JDBC value decoding remains separate work.
+restrictions are unchanged; JDBC value decoding is available through the explicit
+mode described above.
 
 ### Local-copy cache close fix
 
@@ -75,8 +91,9 @@ The deterministic before-fix test saturated a one-thread pool and proved the sec
 queued before close; its acquisition timed out while the 26 existing tests passed. After the
 fix, all 31 focused tests and direct Checkstyle passed in an isolated Java 21 container without
 network access. The exact combined fast CI passed 34 tests, and the full reactor,
-Checkstyle, SpotBugs and resource gates above subsequently passed. The change does not wire cache or
-`IoPool` shutdown into server bootstrap and makes no claim to fix production server stopping.
+Checkstyle, SpotBugs and resource gates above subsequently passed. That API-only change did not wire cache or `IoPool` shutdown into bootstrap.
+The current integration adds execution-owned cache closure; borrowed/shared IO and
+complete Flight-worker shutdown remain separate ownership boundaries.
 The queue-cancellation ownership review was prompted by the independently inspected
 [DazzleDuck executor helper](https://github.com/dazzleduck-web/dazzleduck-sql-server/blob/09d40128a46c5229d7e7c73fcf8ce4161ee8508d/dazzleduck-sql-flight/src/main/java/io/dazzleduck/sql/flight/server/StreamExecutors.java);
 the cache's separate copy promises require their own completion and publication rules.
@@ -97,7 +114,16 @@ the corrected command disables those configs and selects the recorded installati
 Artifact digest, CRC, all 130 final/128 raw manifest entries and both containers'
 mandatory resource snapshots were checked. The separate
 [build/smoke run 46062127296](https://github.com/C0fuge/kestrel/actions/runs/46062127296)
-is running; its outcome and any compiler performance effect remain unproven.
+completed both native builds but failed fetching shared extensions with HTTP 403
+before correctness ran. The later
+[retained-binary smoke 46184809820](https://github.com/C0fuge/kestrel/actions/runs/46184809820)
+reused the exact binaries and pinned signed Avro/httpfs/Iceberg files. Stock, GCC
+and Clang each pass all eight selected correctness slots, all three selected
+upstream tests, JNI/runtime identities, native limits and cancellation readiness.
+All original archives, manifests and failed attempts are retained. This proves
+those gates on the recorded Ubuntu host/JDK runtime only. The actual Maven
+screening container still needs all-three correctness checks before any native
+performance comparison; compiler speed and dependency adoption remain unproven.
 
 ### Earlier correctness batch
 
