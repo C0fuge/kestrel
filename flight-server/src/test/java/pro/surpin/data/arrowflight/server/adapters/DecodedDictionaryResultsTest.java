@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -421,6 +422,72 @@ class DecodedDictionaryResultsTest {
         }
     }
 
+    /** Keeps timeout failures and available stdout even when owned cleanup fails. */
+    @Test
+    void jdbcChildTimeoutRetainsPrimaryAndOutputWhenCleanupFails() throws Exception {
+        Process child = mock(Process.class);
+        RuntimeException cleanup = new IllegalStateException("controlled cleanup failure");
+        when(child.waitFor(30, TimeUnit.SECONDS)).thenReturn(false);
+        when(child.descendants()).thenThrow(cleanup);
+        when(child.exitValue()).thenThrow(new IllegalThreadStateException("controlled live child"));
+        var output = clientEvidence.resolve("timeout.log");
+        java.nio.file.Files.writeString(output, "retained child stdout\n");
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var log = new java.io.PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+            var failure = assertThrows(AssertionError.class, () -> awaitJdbcChild(child, output, "timeout", log));
+            assertTrue(failure.getMessage().contains("bounded JDBC child did not finish"));
+            assertEquals(List.of(cleanup), List.of(failure.getSuppressed()));
+        }
+        String retained = bytes.toString(StandardCharsets.UTF_8);
+        assertTrue(retained.contains("retained child stdout"));
+        assertTrue(retained.contains("exit=running kind=timeout"));
+    }
+
+    /** Restores a consumed wait interruption only after cleanup and diagnostic retention. */
+    @Test
+    void jdbcChildInterruptionIsRestoredAfterCleanupAndOutput() throws Exception {
+        Process child = mock(Process.class);
+        ProcessHandle handle = mock(ProcessHandle.class);
+        InterruptedException interruption = new InterruptedException("controlled interruption");
+        when(child.waitFor(30, TimeUnit.SECONDS)).thenThrow(interruption);
+        when(child.descendants()).thenReturn(java.util.stream.Stream.empty());
+        when(child.toHandle()).thenReturn(handle);
+        var output = clientEvidence.resolve("interruption.log");
+        java.nio.file.Files.writeString(output, "retained interrupted stdout\n");
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var log = new java.io.PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+            assertSame(interruption, assertThrows(InterruptedException.class,
+                    () -> awaitJdbcChild(child, output, "interrupted", log)));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertTrue(bytes.toString(StandardCharsets.UTF_8).contains("retained interrupted stdout"));
+            assertTrue(bytes.toString(StandardCharsets.UTF_8).contains("exit=0 kind=interrupted"));
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    /** Keeps a failed exit as primary when the redirected output cannot be read. */
+    @Test
+    void jdbcChildFailedExitRetainsMissingOutputAsSuppressed() throws Exception {
+        Process child = mock(Process.class);
+        ProcessHandle handle = mock(ProcessHandle.class);
+        when(child.waitFor(30, TimeUnit.SECONDS)).thenReturn(true);
+        when(child.exitValue()).thenReturn(7);
+        when(child.descendants()).thenReturn(java.util.stream.Stream.empty());
+        when(child.toHandle()).thenReturn(handle);
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var log = new java.io.PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+            var failure = assertThrows(AssertionError.class,
+                    () -> awaitJdbcChild(child, clientEvidence.resolve("missing.log"), "failed", log));
+            assertTrue(failure.getMessage().contains("isolated JDBC getters failed"));
+            assertEquals(1, failure.getSuppressed().length);
+            assertTrue(failure.getSuppressed()[0] instanceof java.nio.file.NoSuchFileException);
+        }
+        String retained = bytes.toString(StandardCharsets.UTF_8);
+        assertTrue(retained.contains("output unavailable="));
+        assertTrue(retained.contains("exit=7 kind=failed"));
+    }
+
     /**
      * Runs the client in a resource-bounded child with no parent server/test dependencies.
      *
@@ -451,14 +518,75 @@ class DecodedDictionaryResultsTest {
         java.nio.file.Path output = clientEvidence.resolve(kind + "-child.log");
         System.out.println("Dictionary JDBC child command=" + command);
         Process child = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        awaitJdbcChild(child, output, kind, System.out);
+    }
+
+    /**
+     * Preserves the primary client failure while always attempting cleanup and diagnostic output.
+     *
+     * @param child exact owned client process
+     * @param output redirected client output
+     * @param kind diagnostic fixture kind
+     * @param log destination retained by Surefire
+     * @throws Exception on the original client failure, or cleanup/output failure after a successful client
+     */
+    private static void awaitJdbcChild(Process child, java.nio.file.Path output, String kind,
+            java.io.PrintStream log) throws Exception {
+        Throwable failure = null;
+        boolean interrupted = false;
         try {
             assertTrue(child.waitFor(30, TimeUnit.SECONDS), "The bounded JDBC child did not finish");
             assertEquals(0, child.exitValue(), "The isolated JDBC getters failed");
-        } finally {
-            stopJdbcChild(child);
-            System.out.print(java.nio.file.Files.readString(output));
-            System.out.println("Dictionary JDBC child exit=" + child.exitValue() + " kind=" + kind);
+        } catch (Exception | Error error) {
+            failure = error;
+            interrupted = error instanceof InterruptedException;
         }
+        try {
+            stopJdbcChild(child);
+        } catch (Exception | Error error) {
+            failure = retainFailure(failure, error);
+        }
+        try {
+            log.print(java.nio.file.Files.readString(output));
+        } catch (Exception | Error error) {
+            log.println("Dictionary JDBC child output unavailable=" + error + " path=" + output);
+            failure = retainFailure(failure, error);
+        }
+        try {
+            log.println("Dictionary JDBC child exit=" + child.exitValue() + " kind=" + kind);
+        } catch (IllegalThreadStateException running) {
+            log.println("Dictionary JDBC child exit=running kind=" + kind);
+        } catch (Exception | Error error) {
+            log.println("Dictionary JDBC child exit=unavailable kind=" + kind + " reason=" + error);
+            failure = retainFailure(failure, error);
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (failure instanceof Exception error) {
+            throw error;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+    }
+
+    /**
+     * Keeps secondary cleanup/output errors distinct from the first failure.
+     *
+     * @param primary first failure, or null
+     * @param secondary later failure
+     * @return first failure with the distinct later failure suppressed
+     */
+    private static Throwable retainFailure(Throwable primary, Throwable secondary) {
+        if (primary == null) {
+            return secondary;
+        }
+        if (primary != secondary) {
+            primary.addSuppressed(secondary);
+        }
+        return primary;
     }
 
     /**
