@@ -56,6 +56,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -180,6 +181,34 @@ class DecodedDictionaryResultsTest {
             }
             assertTrue(fixture.finished.await(5, TimeUnit.SECONDS), "active producer stopped");
             assertTrue(fixture.cancelled.get(), "native producer saw the final listener's cancellation");
+        }
+    }
+
+    /** Proves native completion precedes the outer decoder owner's return after active cancellation. */
+    @Test
+    void cancelledNativeReturnDoesNotAcknowledgeDecoderCleanup() throws Exception {
+        String sql = "SELECT 'a'::ENUM('a','b') AS e FROM range(1000000)";
+        try (var fixture = new Fixture(sql, "complete", true, false, true)) {
+            try {
+                try (var stream = fixture.client.getStream(fixture.ticket, options("complete", true))) {
+                    assertTrue(stream.next());
+                    assertEquals("a", stream.getRoot().getVector(0).getObject(0).toString());
+                    stream.cancel("controlled native-return barrier", null);
+                }
+                assertTrue(fixture.nativeFinished.await(5, TimeUnit.SECONDS), "native stream stopped");
+                assertTrue(fixture.cancelled.get(), "active native producer observed cancellation");
+                assertEquals(1, fixture.finished.getCount(), "outer producer has not returned through its owner scope");
+                long live = fixture.allocator.getChildAllocators().stream()
+                        .filter(child -> child.getName().equals("decoded-dictionaries"))
+                        .mapToLong(org.apache.arrow.memory.BufferAllocator::getAllocatedMemory).sum();
+                assertTrue(live > 0, "the blocked outer decoder still owns its buffers");
+                System.out.println("Decoded cancellation barrier native_finished=true owner_returned=false owned_bytes=" + live);
+            } finally {
+                fixture.releaseNativeReturn.countDown();
+            }
+            assertTrue(fixture.finished.await(5, TimeUnit.SECONDS), "outer decoder owner returned");
+            assertFalse(fixture.allocator.getChildAllocators().stream()
+                    .anyMatch(child -> child.getName().equals("decoded-dictionaries")), "owned decoder allocator closed");
         }
     }
 
@@ -684,6 +713,7 @@ class DecodedDictionaryResultsTest {
     private static final class Fixture implements AutoCloseable {
         private final RootAllocator allocator = new RootAllocator(64L << 20);
         private final ExecutorService pool = Executors.newSingleThreadExecutor();
+        private final ExecutorService flightPool = Executors.newFixedThreadPool(2);
         private final DuckDbAdapter adapter;
         private final ExecutionService execution = mock(ExecutionService.class);
         private final QueryPlanner planner = mock(QueryPlanner.class);
@@ -697,7 +727,10 @@ class DecodedDictionaryResultsTest {
         private final String mode;
         private volatile boolean complete;
         private final CountDownLatch finished = new CountDownLatch(1);
+        private final CountDownLatch nativeFinished = new CountDownLatch(1);
+        private final CountDownLatch releaseNativeReturn;
         private final AtomicBoolean cancelled = new AtomicBoolean();
+        private boolean cleanupInterrupted;
         private final java.util.concurrent.atomic.AtomicInteger endpointReads = new java.util.concurrent.atomic.AtomicInteger();
 
         /**
@@ -710,7 +743,23 @@ class DecodedDictionaryResultsTest {
          * @throws Exception on setup failure
          */
         Fixture(String sql, String mode, boolean zeroCopy, boolean separateEndpoint) throws Exception {
+            this(sql, mode, zeroCopy, separateEndpoint, false);
+        }
+
+        /**
+         * Opens a native fixture with an optional deterministic barrier before the outer owner returns.
+         *
+         * @param sql fixed native query
+         * @param mode complete or partial mode
+         * @param zeroCopy upstream zero-copy configuration
+         * @param separateEndpoint whether to use a second DoGet endpoint
+         * @param holdNativeReturn whether cancellation must wait at the native-return boundary
+         * @throws Exception on setup failure
+         */
+        Fixture(String sql, String mode, boolean zeroCopy, boolean separateEndpoint,
+                boolean holdNativeReturn) throws Exception {
             this.mode = mode;
+            releaseNativeReturn = new CountDownLatch(holdNativeReturn ? 1 : 0);
             complete = mode.equals("complete");
             adapter = new DuckDbAdapter(config(), pool, DuckDbSetupPlan.of(List.of(), List.of()),
                     0, 0, 1, new ProducingStreamGate(0), zeroCopy);
@@ -726,7 +775,8 @@ class DecodedDictionaryResultsTest {
                     adapter.streamSql(allocator, sql, listener, true);
                 } finally {
                     cancelled.set(listener.isCancelled());
-                    finished.countDown();
+                    nativeFinished.countDown();
+                    assertTrue(releaseNativeReturn.await(5, TimeUnit.SECONDS), "native-return barrier released");
                 }
                 return null;
             }).when(execution).readComplete(eq(allocator), eq(sql), isNull(), any(), eq(true), anyBoolean());
@@ -738,11 +788,18 @@ class DecodedDictionaryResultsTest {
                     new String[0], null, 0, false, complete));
             ticket = new Ticket(Any.pack(FlightSql.TicketStatementQuery.newBuilder()
                     .setStatementHandle(ByteString.copyFromUtf8("decoded-enum-fixture")).build()).toByteArray());
-            producer = new FlightSqlProducer(null, allocator, mock(MetadataService.class),
-                    planner, execution, cluster, "complete");
+            producer = spy(new FlightSqlProducer(null, allocator, mock(MetadataService.class),
+                    planner, execution, cluster, "complete"));
+            doAnswer(call -> {
+                try {
+                    return call.callRealMethod();
+                } finally {
+                    finished.countDown();
+                }
+            }).when(producer).getStream(any(FlightProducer.CallContext.class), any(Ticket.class), any());
             producer.acceptPlainCommands(true);
             endpoint = separateEndpoint ? FlightServer.builder(allocator,
-                    Location.forGrpcInsecure("localhost", 0), producer)
+                    Location.forGrpcInsecure("localhost", 0), producer).executor(flightPool)
                     .middleware(ResultModeMiddleware.KEY, new ResultModeMiddleware.Factory())
                     .middleware(org.apache.arrow.flight.FlightServerMiddleware.Key.of("endpoint-read"),
                             (info, headers, context) -> {
@@ -756,7 +813,7 @@ class DecodedDictionaryResultsTest {
                     : new FlightEndpoint(ticket)), -1, -1);
             when(planner.planComplete(eq(sql), isNull())).thenReturn(plan);
             when(planner.plan(sql)).thenReturn(plan);
-            server = FlightServer.builder(allocator, Location.forGrpcInsecure("localhost", 0), producer)
+            server = FlightServer.builder(allocator, Location.forGrpcInsecure("localhost", 0), producer).executor(flightPool)
                     .middleware(ResultModeMiddleware.KEY, new ResultModeMiddleware.Factory()).build().start();
             client = FlightClient.builder(allocator, Location.forGrpcInsecure("localhost", server.getPort())).build();
             sqlClient = new FlightSqlClient(client);
@@ -764,14 +821,75 @@ class DecodedDictionaryResultsTest {
 
         @Override
         public void close() throws Exception {
-            try {
-                org.apache.arrow.util.AutoCloseables.close(sqlClient, client, server, endpoint, producer, adapter);
-            } finally {
-                pool.shutdownNow();
-                assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
-                assertEquals(0, allocator.getAllocatedMemory(), "transport and decoded buffers were released");
-                allocator.close();
+            cleanupInterrupted = Thread.interrupted();
+            Throwable failure = closeStep(null,
+                    () -> org.apache.arrow.util.AutoCloseables.close(sqlClient, client, server, endpoint));
+            failure = closeStep(failure, () -> stopFixturePool(flightPool));
+            failure = closeStep(failure, () -> org.apache.arrow.util.AutoCloseables.close(producer, adapter));
+            failure = closeStep(failure, () -> stopFixturePool(pool));
+            failure = closeStep(failure, () -> assertEquals(0, allocator.getAllocatedMemory(),
+                    "transport and decoded buffers were released"));
+            failure = closeStep(failure, allocator::close);
+            if (cleanupInterrupted) {
+                Thread.currentThread().interrupt();
             }
+            if (failure instanceof Exception error) {
+                throw error;
+            }
+            if (failure instanceof Error error) {
+                throw error;
+            }
+        }
+
+        /**
+         * Runs every cleanup stage while preserving its original and distinct later failures.
+         *
+         * @param first original failure, or null
+         * @param action one cleanup stage
+         * @return accumulated failure
+         */
+        private Throwable closeStep(Throwable first, AutoCloseable action) {
+            try {
+                action.close();
+            } catch (Exception | Error error) {
+                cleanupInterrupted |= error instanceof InterruptedException;
+                return retainFailure(first, error);
+            }
+            return first;
+        }
+
+        /**
+         * Joins owned workers before their borrowed adapter and allocator are closed.
+         *
+         * @param executor fixture-owned executor
+         * @throws InterruptedException when joining is interrupted
+         */
+        private static void stopFixturePool(ExecutorService executor) throws InterruptedException {
+            executor.shutdown();
+            InterruptedException interrupted = null;
+            try {
+                executor.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (InterruptedException error) {
+                interrupted = error;
+            } finally {
+                executor.shutdownNow();
+            }
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!executor.isTerminated() && System.nanoTime() < deadline) {
+                try {
+                    executor.awaitTermination(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                } catch (InterruptedException error) {
+                    if (interrupted == null) {
+                        interrupted = error;
+                    } else {
+                        interrupted.addSuppressed(error);
+                    }
+                }
+            }
+            if (interrupted != null) {
+                throw interrupted;
+            }
+            assertTrue(executor.isTerminated(), "fixture workers returned");
         }
     }
 
