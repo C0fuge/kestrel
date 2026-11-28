@@ -201,6 +201,86 @@ class DecodedDictionaryResultsTest {
     }
 
     /**
+     * Checks decoded nested batches traverse the actual offset guard and selected compression codec.
+     *
+     * @throws Exception on native transfer, decompression or teardown failure
+     */
+    @Test
+    void decodedNestedBatchesUseSelectedCompressionCodecs() throws Exception {
+        String label = "a".repeat(2048);
+        String other = "b".repeat(2048);
+        String type = "ENUM('" + label + "','" + other + "')";
+        String sql = "SELECT CASE i WHEN 0 THEN [['" + label + "'::" + type + ",NULL],[]]"
+                + " WHEN 1 THEN [] WHEN 2 THEN NULL ELSE [['" + other + "'::" + type + "] ,NULL] END"
+                + " AS e FROM range(4) t(i) ORDER BY i";
+        List<String> expected = List.of("[[\"" + label + "\",null],[]]", "[]", "null",
+                "[[\"" + other + "\"],null]");
+        for (StreamCompression.Codec codec : List.of(StreamCompression.Codec.LZ4, StreamCompression.Codec.ZSTD)) {
+            try (var fixture = new Fixture(sql, "complete", true, false)) {
+                var factory = new StreamCompression.Factory(
+                        new StreamCompression.Settings(StreamCompression.Codec.NONE, 1, 0, 1));
+                var selected = new AtomicReference<StreamCompression.Codec>();
+                var returned = new CountDownLatch(1);
+                var forwarding = new org.apache.arrow.flight.NoOpFlightProducer() {
+                    @Override
+                    public void getStream(FlightProducer.CallContext context, Ticket ticket,
+                            FlightProducer.ServerStreamListener listener) {
+                        try {
+                            fixture.producer.getStream(context, ticket, listener);
+                        } finally {
+                            returned.countDown();
+                        }
+                    }
+                };
+                FlightCallHeaders headers = new FlightCallHeaders();
+                headers.insert(ResultModeMiddleware.HEADER, "complete");
+                headers.insert(ResultModeMiddleware.DICTIONARY_MODE_HEADER, "decoded");
+                headers.insert(StreamCompression.HEADER, codec.name().toLowerCase(java.util.Locale.ROOT));
+                var option = new HeaderCallOption(headers);
+                Schema advertised = fixture.sqlClient.getExecuteSchema(sql, option).getSchema();
+                long before = pro.surpin.data.arrowflight.server.metrics.CompressionMetrics.compressedBatches();
+                var clientType = codec == StreamCompression.Codec.LZ4
+                        ? org.apache.arrow.vector.compression.CompressionUtil.CodecType.LZ4_FRAME
+                        : org.apache.arrow.vector.compression.CompressionUtil.CodecType.ZSTD;
+                var clientCodec = org.apache.arrow.vector.compression.CompressionCodec.Factory.INSTANCE
+                        .createCodec(clientType);
+                try (var server = FlightServer.builder(fixture.allocator,
+                        Location.forGrpcInsecure("localhost", 0), forwarding)
+                        .middleware(ResultModeMiddleware.KEY, new ResultModeMiddleware.Factory())
+                        .middleware(StreamCompression.KEY, (info, incoming, context) -> {
+                            var middleware = factory.onCallStarted(info, incoming, context);
+                            if (info.method() == org.apache.arrow.flight.FlightMethod.DO_GET) {
+                                selected.set(middleware.codec());
+                            }
+                            return middleware;
+                        }).build().start();
+                        var client = FlightClient.builder(fixture.allocator,
+                                Location.forGrpcInsecure("localhost", server.getPort())).build();
+                        var stream = client.getStream(fixture.ticket, option)) {
+                    assertTrue(returned.await(5, TimeUnit.SECONDS), "producer and converter scopes returned");
+                    int batches = 0;
+                    List<String> actual = new ArrayList<>();
+                    while (stream.next()) {
+                        batches++;
+                        assertEquals(1, stream.getRoot().getRowCount(), "one-row native export batches");
+                        assertEquals(advertised, stream.getSchema());
+                        assertFalse(hasDictionary(stream.getSchema().getFields()));
+                        actual.add(canonical(stream.getRoot().getVector(0).getObject(0)));
+                    }
+                    assertEquals(4, batches);
+                    assertEquals(expected, actual);
+                    assertEquals(codec, selected.get());
+                    long compressed = pro.surpin.data.arrowflight.server.metrics.CompressionMetrics
+                            .compressedBatches() - before;
+                    assertTrue(compressed > 0, "the selected codec compressed actual batches");
+                    System.out.println("Decoded compression codec=" + codec + " compressed_batches=" + compressed
+                            + " received_batches=" + batches + " client_codec=" + clientCodec.getClass().getName());
+                }
+            }
+        }
+    }
+
+    /**
      * Checks delayed consumers retain all batches after the actual decoder scope has returned.
      *
      * @throws Exception on native transfer or teardown failure
