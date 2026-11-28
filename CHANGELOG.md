@@ -9,6 +9,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Parquet footer aggregation cancels unused sibling tasks on missing statistics,
+  interruption, failures and rejected submissions.
 - Stopping execution closes its owned copy cache before adapter cleanup, preventing delayed
   copies from recreating temporary files after their request ends.
 - An explicit `x-flight-dictionary-mode: decoded` request returns ENUM dictionary labels to

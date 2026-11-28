@@ -1605,15 +1605,15 @@ public final class ExecutionService implements AutoCloseable {
         // Fast path A: COUNT(*) only — read row counts from Parquet footer
         if (footerCountOnly(pq)) {
             pathTracker.select(ExecutionPath.FOOTER_COUNT);
-            List<Future<Long>> futs = new ArrayList<>(parquetFiles.size());
-            DataStore store = parquetAdapter.dataStore();
-            for (String file : parquetFiles) {
-                futs.add(ioPool.submit(() -> DuckDbAdapter.footerRowCount(
-                        store.inputFile(file), fileName(file))));
-            }
             long total = 0;
-            for (Future<Long> f : futs) {
-                total += f.get();
+            try (FooterTasks<Long> tasks = new FooterTasks<>(ioPool)) {
+                DataStore store = parquetAdapter.dataStore();
+                for (String file : parquetFiles) {
+                    tasks.submit(() -> DuckDbAdapter.footerRowCount(store.inputFile(file), fileName(file)));
+                }
+                for (Future<Long> future : tasks.futures) {
+                    total += future.get();
+                }
             }
             LogUtil.logTiming(t, "engine:agg.footerCount", FILES_TIMING_PREFIX + parquetFiles.size() + " total=" + total);
             int n = pq.selectExprs.size();
@@ -1638,24 +1638,24 @@ public final class ExecutionService implements AutoCloseable {
                         || e.func == ParquetQueryParser.SelectExpr.AggFunc.COUNT);
         if (statsEligible) {
             pathTracker.select(ExecutionPath.FOOTER_STATS);
-            List<Future<Optional<Object[]>>> futs = new ArrayList<>(parquetFiles.size());
-            DataStore store = parquetAdapter.dataStore();
-            for (String file : parquetFiles) {
-                futs.add(ioPool.submit(() -> DuckDbAdapter.footerStats(
-                        store.inputFile(file), fileName(file), pq)));
-            }
             Object[] merged = null;
             boolean allHaveStats = true;
-            for (Future<Optional<Object[]>> f : futs) {
-                Optional<Object[]> opt = f.get();
-                if (opt.isEmpty()) {
-                    allHaveStats = false;
-                    break;
+            try (FooterTasks<Optional<Object[]>> tasks = new FooterTasks<>(ioPool)) {
+                DataStore store = parquetAdapter.dataStore();
+                for (String file : parquetFiles) {
+                    tasks.submit(() -> DuckDbAdapter.footerStats(store.inputFile(file), fileName(file), pq));
                 }
-                if (merged == null) {
-                    merged = opt.get().clone();
-                } else {
-                    mergeAggCols(pq.selectExprs, merged, opt.get(), 0);
+                for (Future<Optional<Object[]>> future : tasks.futures) {
+                    Optional<Object[]> opt = future.get();
+                    if (opt.isEmpty()) {
+                        allHaveStats = false;
+                        break;
+                    }
+                    if (merged == null) {
+                        merged = opt.get().clone();
+                    } else {
+                        mergeAggCols(pq.selectExprs, merged, opt.get(), 0);
+                    }
                 }
             }
             if (allHaveStats) {
@@ -1675,6 +1675,59 @@ public final class ExecutionService implements AutoCloseable {
         String duckSql = DuckDbAdapter.buildDuckSqlWithFilter(pq,
                 tableSource(pq.schema, pq.table, resolvedUris), false);
         duckDbAdapter.streamSql(allocator, duckSql, listener, startListener);
+    }
+
+    /**
+     * Owns cancellation signals for one aggregation's tasks without owning their shared executor.
+     *
+     * @param <T> footer result type
+     */
+    private static final class FooterTasks<T> implements AutoCloseable {
+        private final ExecutorService executor;
+        private final List<Future<T>> futures = new ArrayList<>();
+
+        /**
+         * Borrows an executor for one task scope.
+         *
+         * @param executor shared I/O executor
+         */
+        private FooterTasks(ExecutorService executor) {
+            this.executor = executor;
+        }
+
+        /**
+         * Records a successfully accepted footer task.
+         *
+         * @param task footer computation
+         */
+        private void submit(java.util.concurrent.Callable<T> task) {
+            futures.add(executor.submit(task));
+        }
+
+        /** Signals unfinished tasks; cancellation does not acknowledge worker termination. */
+        @Override
+        public void close() {
+            Throwable failure = null;
+            for (Future<T> future : futures) {
+                try {
+                    if (!future.isDone()) {
+                        future.cancel(true);
+                    }
+                } catch (RuntimeException | Error error) {
+                    if (failure == null) {
+                        failure = error;
+                    } else if (failure != error) {
+                        failure.addSuppressed(error);
+                    }
+                }
+            }
+            if (failure instanceof RuntimeException error) {
+                throw error;
+            }
+            if (failure instanceof Error error) {
+                throw error;
+            }
+        }
     }
 
     // ── catalog tables (Iceberg, Hive) in parts ──────────────────────────
