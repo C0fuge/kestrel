@@ -503,8 +503,8 @@ sending fail with `INTERNAL` (an HTTP/2 stream reset), which clients do not retr
 the service manager: Kubernetes' grace period is 30 s; `docker stop` waits only 10 s by default, so use `docker stop
 -t 25` (or more), or `--stop-timeout` on the container.
 
-The server's `stopAsync()` completion follows actual owned Flight-worker return and once-only dependent
-cleanup attempts. `stop()` waits at most `shutdownDrainSeconds + 30` seconds (the existing hook budget);
+Successful `stopAsync()` completion follows actual owned Flight-worker return and once-only dependent
+cleanup attempts. Exceptional completion reports failure and does not prove quiescence or closed resources. `stop()` waits at most `shutdownDrainSeconds + 30` seconds (the existing hook budget);
 a pending call retains dependencies and an owner coordinator finishes cleanup after late workers return.
 An interrupted or timed-out caller does not cancel that shared cleanup. The coordinator is non-daemon
 for manual shutdown; JVM/process shutdown deadlines can still prevent eventual Java cleanup. This is

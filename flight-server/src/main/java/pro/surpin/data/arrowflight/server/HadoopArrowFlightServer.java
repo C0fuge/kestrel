@@ -400,7 +400,8 @@ public class HadoopArrowFlightServer {
     /**
      * Starts exact-once shutdown and exposes read-only completion without transferring cancellation ownership.
      *
-     * @return completion after owned Flight workers return and dependent cleanup attempts finish
+     * @return read-only outcome; successful completion follows owned Flight-worker return and cleanup
+     *         attempts, while exceptional completion does not prove quiescence or closed resources
      */
     public java.util.concurrent.CompletionStage<Void> stopAsync() {
         java.util.concurrent.CompletableFuture<Void> startup;

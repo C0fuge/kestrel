@@ -87,6 +87,55 @@ class ProductionStopReturnOrderTest {
         }
     }
 
+    /** A blocked dependent close stays pending and is not retried by concurrent stop callers. */
+    @Test
+    void blockedDependentCloseKeepsCompletionPendingAndRunsOnlyOnce() throws Exception {
+        try (var fixture = new Fixture(0)) {
+            fixture.readCompletedAnswer();
+            var closeEntered = new CountDownLatch(1);
+            var closeReleased = new CountDownLatch(1);
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> {
+                fixture.closes.add("execution:" + fixture.returned.get());
+                attempts.incrementAndGet();
+                closeEntered.countDown();
+                assertTrue(closeReleased.await(5, TimeUnit.SECONDS), "dependent close barrier released");
+                return null;
+            }).when(fixture.execution).close();
+            var shared = fixture.owner.stopAsync();
+            fixture.release.countDown();
+            try {
+                assertTrue(closeEntered.await(5, TimeUnit.SECONDS), "coordinator entered dependent close");
+                assertTrue(fixture.returned.get(), "Flight scope returned before dependent close");
+                assertFalse(fixture.owner.awaitStop(0, TimeUnit.NANOSECONDS));
+                assertFalse(shared.toCompletableFuture().isDone());
+                var callers = Executors.newFixedThreadPool(2);
+                try {
+                    var calls = java.util.stream.IntStream.range(0, 4)
+                            .mapToObj(i -> callers.submit(() -> fixture.owner.awaitStop(0, TimeUnit.NANOSECONDS)))
+                            .toList();
+                    for (var call : calls) {
+                        assertFalse(call.get(5, TimeUnit.SECONDS));
+                    }
+                    assertSame(shared, fixture.owner.stopAsync());
+                } finally {
+                    callers.shutdownNow();
+                    assertTrue(callers.awaitTermination(5, TimeUnit.SECONDS));
+                }
+                assertEquals(1, attempts.get());
+                assertEquals(List.of("execution:true"), fixture.closes);
+                assertFalse(shared.toCompletableFuture().isDone());
+                System.out.println("STOP_BLOCKED_CLOSE pending=true attempts=1 later_dependencies_closed=false");
+            } finally {
+                closeReleased.countDown();
+            }
+            shared.toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals(1, attempts.get());
+            assertEquals(List.of("execution:true", "adapter:true", "store:true", "allocator:true"), fixture.closes);
+            System.out.println("STOP_BLOCKED_CLOSE released=true completion=success attempts=1");
+        }
+    }
+
     /** An interrupted waiter retains its flag without cancelling another caller's eventual cleanup. */
     @Test
     void interruptedWaiterLeavesSharedCleanupAlive() throws Exception {
