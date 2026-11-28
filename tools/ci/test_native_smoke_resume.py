@@ -157,32 +157,51 @@ class NativeSmokeResumeTest(unittest.TestCase):
                         self.assertFalse((output / "input-contract-verified.json").exists())
                 self.assertFalse(any(output.glob("*-smoke*")))
 
-    def test_extension_selection_rejects_missing_linked_duplicate_and_escaping_payloads(self):
-        """Only the two exact regular versioned archive members can become signed-load inputs."""
-        for mutation in ("none", "missing", "link", "duplicate", "escape"):
-            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                archive = root / "extensions.tar"
-                with tarfile.open(archive, "w") as source:
-                    for name in ("httpfs", "iceberg"):
-                        if mutation == "missing" and name == "httpfs":
-                            continue
-                        item = tarfile.TarInfo("v1.5.6/linux_amd64/" + name + ".duckdb_extension")
-                        item.size = 4
-                        if mutation == "link" and name == "httpfs":
-                            item.type, item.linkname, item.size = tarfile.SYMTYPE, "/outside", 0
-                        source.addfile(item, None if item.issym() else io.BytesIO(b"test"))
-                        if mutation == "duplicate" and name == "httpfs":
-                            source.addfile(item, io.BytesIO(b"test"))
-                    if mutation == "escape":
-                        source.addfile(tarfile.TarInfo("../escape"), io.BytesIO())
-                if mutation == "none":
-                    result = RESUME.select_extensions(archive, root / "selected", root)
-                    self.assertEqual({"httpfs", "iceberg"}, set(result))
-                    self.assertEqual(hashlib.sha256(b"test").hexdigest(), result["httpfs"]["sha256"])
-                else:
-                    with self.assertRaises(ValueError):
-                        RESUME.select_extensions(archive, root / "selected", root)
+    def test_extension_selection_rejects_missing_linked_duplicate_escaping_or_changed_children(self):
+        """All three exact regular signed children are required, including the iceberg Avro dependency."""
+        expected = {name: {"sha256": hashlib.sha256(b"test").hexdigest(), "bytes": 4}
+                    for name in ("httpfs", "iceberg", "avro")}
+        for selected in expected:
+            for mutation in ("none", "missing", "link", "duplicate", "escape", "changed"):
+                with self.subTest(selected=selected, mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    archive = root / "extensions.tar"
+                    with tarfile.open(archive, "w") as source:
+                        for name in expected:
+                            if mutation == "missing" and name == selected:
+                                continue
+                            item = tarfile.TarInfo("v1.5.6/linux_amd64/" + name + ".duckdb_extension")
+                            item.size = 4
+                            if mutation == "link" and name == selected:
+                                item.type, item.linkname, item.size = tarfile.SYMTYPE, "/outside", 0
+                            payload = b"bad!" if mutation == "changed" and name == selected else b"test"
+                            source.addfile(item, None if item.issym() else io.BytesIO(payload))
+                            if mutation == "duplicate" and name == selected:
+                                source.addfile(item, io.BytesIO(payload))
+                        if mutation == "escape":
+                            source.addfile(tarfile.TarInfo("../escape"), io.BytesIO())
+                    with mock.patch.object(RESUME, "EXTENSION_PAYLOADS", expected):
+                        if mutation == "none":
+                            result = RESUME.select_extensions(archive, root / "selected", root)
+                            self.assertEqual(set(expected), set(result))
+                            for name in expected:
+                                self.assertEqual(expected[name]["sha256"], result[name]["sha256"])
+                                self.assertEqual(0o444, (root / "selected" / (name + ".duckdb_extension")).stat().st_mode & 0o777)
+                        else:
+                            with self.assertRaises(ValueError):
+                                RESUME.select_extensions(archive, root / "selected", root)
+
+    def test_fixture_loads_signed_avro_before_existing_extensions_without_bypasses(self):
+        """The explicit dependency LOAD preserves the existing mapped-file and native signature/version gates."""
+        source = (RESUME.HERE / "native-compiler/NativeCompilerSmoke.java").read_text()
+        self.assertIn('List.of("avro", "httpfs", "iceberg")', source)
+        self.assertIn('shared.resolve(extension + ".duckdb_extension").toRealPath()', source)
+        self.assertIn('Path.of(mapped.getFirst()).toRealPath().equals(file)', source)
+        self.assertIn('properties.setProperty("autoinstall_known_extensions", "false")', source)
+        self.assertIn('properties.setProperty("autoload_known_extensions", "false")', source)
+        self.assertIn("WHERE extension_name IN ('httpfs','iceberg') AND loaded", source)
+        for bypass in ("allow_unsigned_extensions", "allow_extensions_metadata_mismatch", "storage_compatibility_version"):
+            self.assertNotIn(bypass, source)
 
     def test_elf_header_gate_is_not_replaced_by_a_successful_readelf_exit(self):
         """A different architecture or executable cannot be loaded as the retained x86-64 JNI library."""
@@ -202,7 +221,7 @@ class NativeSmokeResumeTest(unittest.TestCase):
 
     def test_all_elf_inputs_precede_smokes_and_any_failed_gate_prevents_success(self):
         """Identity preparation cannot mark a run green or skip the remaining variant diagnostics."""
-        for failure in (None, "gcc", "elf", "runtime", "budget"):
+        for failure in (None, "gcc", "elf", "runtime", "budget", "avro"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 raw, output = root / "raw", root / "output"
@@ -213,10 +232,10 @@ class NativeSmokeResumeTest(unittest.TestCase):
                 extensions = common / "extensions"
                 extensions.mkdir(parents=True)
                 identities = {}
-                for name in ("httpfs", "iceberg"):
+                for name in ("httpfs", "iceberg", "avro"):
                     path = extensions / (name + ".duckdb_extension")
                     path.write_bytes(name.encode())
-                    identities[name] = {"sha256": RESUME.BUILD["digest"](path)}
+                    identities[name] = {"sha256": RESUME.BUILD["digest"](path), "bytes": path.stat().st_size}
                 events = []
                 clock = [100.0]
                 with mock.patch.object(RESUME.time, "monotonic", side_effect=lambda: clock[0]):
@@ -242,6 +261,8 @@ class NativeSmokeResumeTest(unittest.TestCase):
                         (common / "fixture.parquet").write_bytes(b"shared fixture")
                     smoke = output / variant / "smoke"
                     smoke.mkdir()
+                    RESUME.BUILD["save"](smoke / "avro-loaded.json",
+                                         {"sha256": "changed" if failure == "avro" and variant == "gcc" else identities["avro"]["sha256"]})
                     runtime = "b" * 64 if failure == "runtime" and variant == "clang" else "a" * 64
                     RESUME.BUILD["save"](smoke / "libstdcxx-runtime.json", {"sha256": runtime})
 
@@ -251,7 +272,8 @@ class NativeSmokeResumeTest(unittest.TestCase):
                     if folder.name == failure:
                         raise ValueError("synthetic wrong answer")
 
-                with mock.patch.object(RESUME, "BINARIES", binaries), mock.patch.object(RESUME, "inspect_elf", side_effect=inspect), \
+                with mock.patch.object(RESUME, "BINARIES", binaries), mock.patch.object(RESUME, "EXTENSION_PAYLOADS", identities), \
+                        mock.patch.object(RESUME, "inspect_elf", side_effect=inspect), \
                         mock.patch.dict(RESUME.BUILD, {"run": command, "verify_smoke": verify}), \
                         mock.patch.object(RESUME.time, "monotonic", side_effect=lambda: clock[0]):
                     if failure:

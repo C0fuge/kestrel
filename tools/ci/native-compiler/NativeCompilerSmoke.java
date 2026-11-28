@@ -403,7 +403,7 @@ public final class NativeCompilerSmoke {
     private static Metrics extensions(Connection connection, Path parquet, long expected, Path output, Path shared)
             throws Exception {
         try (Statement st = connection.createStatement()) {
-            for (String extension : List.of("httpfs", "iceberg")) {
+            for (String extension : List.of("avro", "httpfs", "iceberg")) {
                 Path file = shared.resolve(extension + ".duckdb_extension").toRealPath();
                 st.execute("LOAD '" + file.toString().replace("'", "''") + "'");
                 List<String> mapped = Files.readAllLines(Path.of("/proc/self/maps")).stream()

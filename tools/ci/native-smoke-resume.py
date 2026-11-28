@@ -27,6 +27,10 @@ INPUT_SHA = "078f77f4cd9a075b3a9cb8339e6f883feaeb0bc0a3ff7187469e1a252a93543d"
 SOURCE_SHA = "2f5734a5af73f3f56d43ae57cc54483b9f53b3e143e015dad7291dbf22a3db8f"
 EXTENSION_ASSET = 680307923
 EXTENSION_SHA = "de7b2385bb78f3c2a2e11ab7916a90e17b091b3857acf52881808bddb4758da5"
+EXTENSION_PAYLOADS = {
+    "httpfs": {"sha256": "ff36e7d2561e21b958c243c6bd5f6a10cfc055a98ea76c0280b94728b57588e2", "bytes": 21580734},
+    "iceberg": {"sha256": "2bdd905d59f589443ac6de471be5bd62612622ef57c5efa16ad19686653bf13f", "bytes": 50827374},
+    "avro": {"sha256": "b20da226f598bffdca32811b10332b7bf492b20d4ee99096d1bbc02cf72d2f43", "bytes": 12081526}}
 BINARIES = {
     "gcc": {"duckdb_jdbc.jar": "6a2ab968668568ffacc82090e152ff7b598e1bc83801181bc25bc84c25664951",
             "libduckdb_java.so_linux_amd64": "069514bdb482d69a14d9cbc10264f239fe102b4659acffe294fe07836825e7c0",
@@ -233,15 +237,18 @@ def select_extensions(archive, target, evidence):
         for item in members:
             path = Path(item.name)
             require(not path.is_absolute() and ".." not in path.parts, "Unsafe extension archive path")
-        for name in ("httpfs", "iceberg"):
+        for name, expected in EXTENSION_PAYLOADS.items():
             suffix = ("v1.5.6", "linux_amd64", name + ".duckdb_extension")
             choices = [item for item in members if tuple(Path(item.name).parts[-3:]) == suffix]
             require(len(choices) == 1 and choices[0].isfile(), "Missing, ambiguous or linked extension payload")
             path = target / (name + ".duckdb_extension")
             with source.extractfile(choices[0]) as payload, path.open("xb") as output:
                 shutil.copyfileobj(payload, output)
-            identities[name] = {"sha256": BUILD["digest"](path), "bytes": path.stat().st_size,
-                                "signature_check": "Required by unchanged stock/GCC/Clang LOAD; never bypassed"}
+            require(BUILD["digest"](path) == expected["sha256"] and path.stat().st_size == expected["bytes"],
+                    "Signed extension child identity differs: " + name)
+            path.chmod(0o444)
+            identities[name] = {**expected,
+                                "signature_check": "Required by unchanged signed LOAD, including the iceberg Avro dependency"}
     BUILD["save"](evidence / "shared-extensions.json", identities)
     return identities
 
@@ -300,6 +307,8 @@ def run_smokes(root, output, extensions, budget=None):
             bounded_run(["bash", str(HERE / "native-compiler/smoke.sh"), str(folder), str(corpus),
                           str(common / "extensions"), str(common / "upstream-tests.jar")], output / (variant + "-smoke"), timeout=600, budget=budget)
             BUILD["verify_smoke"](folder)
+            require(read(folder / "smoke/avro-loaded.json")["sha256"] == EXTENSION_PAYLOADS["avro"]["sha256"],
+                    "Actual mapped Avro dependency differs")
             if budget:
                 budget.check(variant + "-verification")
             for name in ("duckdb_jdbc.jar", "libduckdb_java.so_linux_amd64"):

@@ -42,12 +42,23 @@ results, process resources, current-host snapshots and all failed attempts are w
 separately. All three ELF inputs are checked before any smoke starts; a failed smoke
 does not silently skip the remaining variant diagnostics or produce success.
 
-Signed `httpfs` and `iceberg` bytes come from the exact mirrored `ci-assets` release
-asset `680307923`, `duckdb-extensions-v1.5.6.tar.zst`, SHA-256
+Signed `httpfs`, `iceberg` and its required `avro` dependency bytes come from the
+exact mirrored `ci-assets` release asset `680307923`, `duckdb-extensions-v1.5.6.tar.zst`, SHA-256
 `de7b2385bb78f3c2a2e11ab7916a90e17b091b3857acf52881808bddb4758da5`.
-Only unique regular `v1.5.6/linux_amd64` members are copied, their child hashes are
-retained, and every existing signature/version check remains enabled. There is no
-fallback to unsigned loads or rebuilding/downloading a different compiler variant.
+All three unique regular `v1.5.6/linux_amd64` members must match fixed child hashes
+and sizes before native execution. Avro is 12081526 bytes, SHA-256
+`b20da226f598bffdca32811b10332b7bf492b20d4ee99096d1bbc02cf72d2f43`.
+Run `46183714186` reached all three variants but failed iceberg initialization because
+its signed Avro dependency was absent, including for unchanged stock. The controller
+now selects all three immutable signed files. The fixture explicitly LOADs Avro first
+through the same real-path, mapped-path and hash checks, then performs the original
+httpfs and iceberg LOADs and loaded-extension query. The controller also requires
+Avro's actual mapped hash to match the pinned child. Automatic installation/loading
+settings and signature/version checks remain unchanged; no home, Maven cache or
+process environment is reassigned. Selecting bytes alone proves no successful load.
+The sole changed native control is the Java fixture's three-name LOAD sequence;
+all other Java/shell/POM/compiler/resource controls stay byte-identical.
+There is no fallback to unsigned loads or rebuilding/downloading another compiler variant.
 The workflow uses `contents: read` and `actions: read`. One monotonic 22-minute
 work budget covers setup, downloads and all variants; each fetch, ELF inspection and
 smoke wait is clamped to the remaining allowance, including process-stop time. Budget
