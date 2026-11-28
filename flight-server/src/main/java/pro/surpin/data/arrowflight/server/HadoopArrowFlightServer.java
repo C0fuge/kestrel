@@ -116,6 +116,17 @@ public class HadoopArrowFlightServer {
                 }
             });
 
+    /** Serializes only lifecycle claims; no startup I/O or close runs under this monitor. */
+    private final Object lifecycle = new Object();
+    private boolean startupClaimed;
+    private volatile boolean stopRequested;
+    private java.util.concurrent.CompletableFuture<Void> startupFinished =
+            java.util.concurrent.CompletableFuture.completedFuture(null);
+    private final java.util.concurrent.CompletableFuture<Void> stopCompletion =
+            new java.util.concurrent.CompletableFuture<>();
+    private final java.util.concurrent.CompletionStage<Void> stopView = stopCompletion.minimalCompletionStage();
+    private volatile String shutdownPhase = "not-requested";
+
     /**
      * Reads the stream compression settings and logs them.
      *
@@ -136,6 +147,23 @@ public class HadoopArrowFlightServer {
      * @param args CLI arguments including data, Flight, cluster, and metrics settings
      */
     public void start(String... args) {
+        beginStartup();
+        try {
+            startOwned(args);
+        } catch (StartupStopped stopped) {
+            LOGGER.info("Startup stopped before serving");
+        } finally {
+            finishStartup();
+        }
+    }
+
+    /**
+     * Initializes this single startup attempt, handing resources off before the serving wait.
+     *
+     * @param args command-line startup configuration
+     */
+    private void startOwned(String[] args) {
+        requireStartupRunning();
         AppConfig config = ConfigAdapter.getConfig();
         String dataDirectory = getArgValue(args, "--data-dir", config.dataDir());
         int port = Integer.parseInt(
@@ -148,6 +176,7 @@ public class HadoopArrowFlightServer {
         int metricsPort = Integer.parseInt(getArgValue(args, "--metrics-port", "9404"));
         boolean metricsEnabled = Boolean.parseBoolean(getArgValue(args, "--metrics-enabled",
                 String.valueOf(config.metricsEnabled())));
+        requireStartupRunning();
         flightSecurity = FlightSecurity.fromEnvironment();
 
         // Generate default host list from numServers if --hosts not explicitly set
@@ -184,6 +213,7 @@ public class HadoopArrowFlightServer {
         String[] hazelcastHosts = hosts.split(",");
 
         // Create Dagger component with runtime parameters
+        requireStartupRunning();
         component = DaggerServerComponent.builder()
                 .serverModule(new ServerModule(hazelcastHosts,
                         flightSecurity.location(localhost, port).getUri().toString(),
@@ -192,6 +222,7 @@ public class HadoopArrowFlightServer {
 
         // Opens the data directory before joining the cluster: storage this build cannot read
         // fails here, with its reason, instead of after every node has joined.
+        requireStartupRunning();
         DataStore store = component.dataStore();
         LOGGER.info("Storage: kind={} shared={} locality={}",
                 store.kind(), store.shared(), store.hasLocality());
@@ -277,6 +308,7 @@ public class HadoopArrowFlightServer {
                     + " skipped. Start the server with a UTF-8 locale (LANG=C.UTF-8).", nameEncoding);
         }
 
+        requireStartupRunning();
         // Wait for cluster nodes (single-node skip)
         if (hazelcastHosts.length > 1) {
             waitForCluster(hazelcastHosts, config.hazelcastClusterJoinTimeoutSec());
@@ -328,9 +360,12 @@ public class HadoopArrowFlightServer {
             LOGGER.info("Flight outbound budget: {} bytes shared by all streams (per stream at most {},"
                     + " at least {})", outboundBudget.budgetBytes(),
                     config.flightBackpressureThresholdBytes(), OutboundBudget.MIN_STREAM_BYTES);
+            requireStartupRunning();
             server.start();
+            requireStartupRunning();
             // Only now may other nodes send clients here.
             component.clusterService().register();
+            requireStartupRunning();
 
             LOGGER.info("Server Arrow Flight SQL started on {}", location);
             if (metricsEnabled) {
@@ -341,93 +376,234 @@ public class HadoopArrowFlightServer {
                 LOGGER.info("Prometheus metrics are disabled");
             }
 
+            requireStartupRunning();
             addShutdownHook(() -> {
                 LOGGER.info("Shutting down server...");
                 stop();
             });
 
+            finishStartup();
             server.awaitTermination();
+        } catch (StartupStopped e) {
+            throw e;
         } catch (Exception e) {
             LOGGER.error("Error starting server", e);
             System.exit(1);
         }
     }
 
-    /**
-     * Stops the server and releases resources.
-     */
+    /** Starts one bounded caller wait; cleanup continues independently if owned work is still running. */
     public void stop() {
-        if (metricsService != null) {
-            metricsService.close();
-            metricsService = null;
-            LOGGER.info("Prometheus metrics stopped");
-        }
-        if (server != null) {
-            // Calls cut by the stop make gRPC's Netty handler log a WARN stack per write
-            // (RejectedExecutionException [Shutting down]); the drain's summary line says it all.
-            grpcNettyLogger = java.util.logging.Logger.getLogger("io.grpc.netty");
-            grpcNettyLogger.setLevel(java.util.logging.Level.SEVERE);
-            int drainSeconds = ConfigAdapter.shutdownDrainSeconds();
-            if (drainSeconds > 0 && component != null) {
-                drain(server, component.clusterService(), stopGate, drainSeconds);
-            } else {
-                server.shutdown();
+        awaitStop((long) ConfigAdapter.shutdownDrainSeconds() + 30L, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Starts exact-once shutdown and exposes read-only completion without transferring cancellation ownership.
+     *
+     * @return completion after owned Flight workers return and dependent cleanup attempts finish
+     */
+    public java.util.concurrent.CompletionStage<Void> stopAsync() {
+        java.util.concurrent.CompletableFuture<Void> startup;
+        synchronized (lifecycle) {
+            if (stopRequested) {
+                return stopView;
             }
-            terminate(server);
-            flightExecutor.shutdown();
-            LOGGER.info("Flight SQL server stopped");
+            stopRequested = true;
+            startup = startupFinished;
+            if (startupClaimed && !startup.isDone()) {
+                // A racing startup may still publish its transport; refuse its new planning calls.
+                stopGate.close();
+            }
+            shutdownPhase = "waiting-for-startup";
         }
-        if (distributedComplete != null) {
-            try {
-                distributedComplete.close();
-            } catch (InterruptedException e) {
+        try {
+            Thread coordinator = new Thread(() -> coordinateStop(startup), "flight-server-stop");
+            coordinator.setDaemon(false);
+            coordinator.start();
+        } catch (RuntimeException | Error failure) {
+            shutdownPhase = "failed";
+            stopCompletion.completeExceptionally(failure);
+        }
+        return stopView;
+    }
+
+    /**
+     * Waits only this caller's budget; timing out or interrupting never cancels shared cleanup.
+     *
+     * @param timeout caller wait budget
+     * @param unit budget unit
+     * @return true if cleanup completed, including a recorded exceptional completion
+     */
+    boolean awaitStop(long timeout, TimeUnit unit) {
+        stopAsync();
+        try {
+            stopCompletion.get(timeout, unit);
+            return true;
+        } catch (java.util.concurrent.TimeoutException pending) {
+            LOGGER.warn("shutdownPending=true phase={}", shutdownPhase);
+            return false;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            LOGGER.warn("shutdownPending=true phase={} callerInterrupted=true", shutdownPhase);
+            return false;
+        } catch (java.util.concurrent.ExecutionException failure) {
+            LOGGER.error("Shutdown completed with cleanup failures", failure.getCause());
+            return true;
+        }
+    }
+
+    /** Claims single-use startup without holding the lifecycle monitor across initialization. */
+    void beginStartup() {
+        synchronized (lifecycle) {
+            if (startupClaimed || stopRequested) {
+                throw new IllegalStateException("Server startup is single-use and cannot follow stop");
+            }
+            startupClaimed = true;
+            startupFinished = new java.util.concurrent.CompletableFuture<>();
+        }
+    }
+
+    /** Publishes all startup acquisitions before shutdown may inspect them; safe to call twice. */
+    void finishStartup() {
+        java.util.concurrent.CompletableFuture<Void> finished;
+        synchronized (lifecycle) {
+            finished = startupFinished;
+        }
+        finished.complete(null);
+    }
+
+    /** Refuses further startup publication milestones after a concurrent stop request. */
+    private void requireStartupRunning() {
+        if (stopRequested) {
+            throw new StartupStopped();
+        }
+    }
+
+    /** Signals an intentional concurrent stop separately from a fatal startup failure. */
+    private static final class StartupStopped extends RuntimeException { }
+
+    /**
+     * Waits for actual owned execution boundaries before attempting dependent cleanup once.
+     *
+     * @param startup handoff of the single startup attempt, or an already completed empty handoff
+     */
+    private void coordinateStop(java.util.concurrent.CompletableFuture<Void> startup) {
+        ShutdownFailures failures = new ShutdownFailures();
+        try {
+            startup.join();
+            if (metricsService != null) {
+                failures.attempt(metricsService::close);
+                metricsService = null;
+            }
+            shutdownPhase = "stopping-transport";
+            if (server != null) {
+                grpcNettyLogger = java.util.logging.Logger.getLogger("io.grpc.netty");
+                grpcNettyLogger.setLevel(java.util.logging.Level.SEVERE);
+                failures.attempt(() -> {
+                    int seconds = ConfigAdapter.shutdownDrainSeconds();
+                    if (seconds > 0 && component != null) {
+                        drain(server, component.clusterService(), stopGate, seconds);
+                    }
+                });
+                failures.captureInterrupt();
+                // Continue transport shutdown even when metrics, drain or deregistration failed.
+                failures.attempt(server::shutdown);
+                failures.attempt(server::close);
+                failures.captureInterrupt();
+                boolean terminated = false;
+                while (!terminated) {
+                    try {
+                        server.awaitTermination();
+                        terminated = true;
+                    } catch (InterruptedException interrupted) {
+                        failures.record(interrupted);
+                    }
+                }
+            }
+            shutdownPhase = "waiting-for-flight";
+            flightExecutor.shutdown();
+            while (!flightExecutor.isTerminated()) {
+                try {
+                    flightExecutor.awaitTermination(1, TimeUnit.DAYS);
+                } catch (InterruptedException interrupted) {
+                    failures.record(interrupted);
+                }
+            }
+            shutdownPhase = "closing-dependencies";
+            if (distributedComplete != null) {
+                failures.attempt(distributedComplete::close);
+                distributedComplete = null;
+            }
+            if (component != null) {
+                failures.attempt(() -> component.executionService().close());
+                failures.attempt(() -> component.authorization().close());
+                failures.attempt(() -> component.duckDb().close());
+                failures.attempt(() -> component.storeRegistry().close());
+                failures.attempt(() -> component.clusterService().close());
+                failures.attempt(() -> component.allocator().close());
+            }
+            if (hdfsTicketCache != null) {
+                failures.attempt(hdfsTicketCache::close);
+                hdfsTicketCache = null;
+            }
+            if (flightSecurity != null) {
+                failures.attempt(flightSecurity::close);
+                flightSecurity = null;
+            }
+        } catch (RuntimeException | Error unexpected) {
+            failures.record(unexpected);
+        } finally {
+            shutdownPhase = failures.first == null ? "closed" : "failed";
+            if (failures.first == null) {
+                LOGGER.info("Flight SQL shutdown completed; owned Flight workers returned");
+                stopCompletion.complete(null);
+            } else {
+                stopCompletion.completeExceptionally(failures.first);
+            }
+            if (failures.interrupted) {
                 Thread.currentThread().interrupt();
             }
-            distributedComplete = null;
         }
-        if (component != null) {
+    }
+
+    /** Accumulates distinct close errors while keeping later safe cleanup waits usable. */
+    private static final class ShutdownFailures {
+        private Throwable first;
+        private boolean interrupted;
+
+        /**
+         * Attempts one safe cleanup stage.
+         *
+         * @param action one already ordered shutdown action
+         */
+        private void attempt(AutoCloseable action) {
             try {
-                component.executionService().close();
-            } catch (Exception e) {
-                LOGGER.error("Error closing query execution copy cache", e);
+                action.close();
+            } catch (Exception | Error failure) {
+                record(failure);
             }
-            try {
-                component.authorization().close();
-            } catch (Exception e) {
-                LOGGER.error("Error closing authorization provider", e);
-            }
-            try {
-                component.duckDb().close();
-            } catch (Exception e) {
-                LOGGER.error("Error closing DuckDB adapter", e);
-            }
-            try {
-                component.storeRegistry().close();
-            } catch (Exception e) {
-                LOGGER.error("Error closing stores and plugins", e);
-            }
-            try {
-                component.clusterService().close();
-            } catch (Exception e) {
-                LOGGER.error("Error closing cluster service", e);
-            }
-            try {
-                component.allocator().close();
-            } catch (Exception e) {
-                LOGGER.error("Error closing allocator", e);
+            captureInterrupt();
+        }
+
+        /**
+         * Retains a distinct later error without replacing the primary.
+         *
+         * @param failure shutdown error
+         */
+        private void record(Throwable failure) {
+            interrupted |= failure instanceof InterruptedException;
+            if (first == null) {
+                first = failure;
+            } else if (first != failure && java.util.Arrays.stream(first.getSuppressed()).noneMatch(e -> e == failure)) {
+                first.addSuppressed(failure);
             }
         }
-        if (hdfsTicketCache != null) {
-            hdfsTicketCache.close();
-            hdfsTicketCache = null;
-        }
-        if (flightSecurity != null) {
-            try {
-                flightSecurity.close();
-            } catch (Exception e) {
-                LOGGER.error("Error closing authentication provider", e);
+
+        /** Clears consumed coordinator interrupts until all safe cleanup stages have run. */
+        private void captureInterrupt() {
+            if (Thread.interrupted()) {
+                record(new InterruptedException("Shutdown coordinator interrupted"));
             }
-            flightSecurity = null;
         }
     }
 
@@ -496,21 +672,6 @@ public class HadoopArrowFlightServer {
                     gate.refused(), gate.running(), gate.runningMethods());
         }
         return drained;
-    }
-
-    /**
-     * Ends a shut-down Flight server: calls still running after the drain are cut, and the
-     * server's threads are given a few seconds to end before DuckDB, the stores and the
-     * allocator close under them (item 37 (b): "Memory was leaked by query").
-     *
-     * @param server Flight server, already shut down
-     */
-    private static void terminate(FlightServer server) {
-        try {
-            server.close();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     /**

@@ -503,6 +503,14 @@ sending fail with `INTERNAL` (an HTTP/2 stream reset), which clients do not retr
 the service manager: Kubernetes' grace period is 30 s; `docker stop` waits only 10 s by default, so use `docker stop
 -t 25` (or more), or `--stop-timeout` on the container.
 
+The server's `stopAsync()` completion follows actual owned Flight-worker return and once-only dependent
+cleanup attempts. `stop()` waits at most `shutdownDrainSeconds + 30` seconds (the existing hook budget);
+a pending call retains dependencies and an owner coordinator finishes cleanup after late workers return.
+An interrupted or timed-out caller does not cancel that shared cleanup. The coordinator is non-daemon
+for manual shutdown; JVM/process shutdown deadlines can still prevent eventual Java cleanup. This is
+a Flight-scope guarantee: detached shared/copy/inventory I/O and partially acquired lazy Dagger resources
+retain their existing lifecycle limitations. A stopped instance cannot be restarted.
+
 `flightZeroCopyWrites` (`FLIGHT_ZERO_COPY_WRITES`, default false) lets gRPC send the buffers of DuckDB
 result batches as they are instead of copying each batch into its own buffers first (DuckDB exports every
 batch into new buffers, which gRPC keeps until it has written them; other streams - metadata, SqlInfo -
