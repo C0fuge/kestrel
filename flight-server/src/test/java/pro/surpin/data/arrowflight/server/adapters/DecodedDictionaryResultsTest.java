@@ -20,6 +20,7 @@ import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.arrow.vector.util.DictionaryUtility;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import pro.surpin.data.arrowflight.server.duckdb.DuckDbSetupPlan;
 import pro.surpin.data.arrowflight.server.model.AppConfig;
 import pro.surpin.data.arrowflight.server.model.HandleState;
@@ -31,14 +32,11 @@ import pro.surpin.data.arrowflight.server.services.MetadataService;
 import pro.surpin.data.arrowflight.server.services.QueryPlanner;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -63,6 +61,9 @@ import static org.mockito.Mockito.when;
 /** Checks native dictionary representations through actual Flight and unmodified JDBC clients. */
 @Tag("unit")
 class DecodedDictionaryResultsTest {
+    @TempDir
+    java.nio.file.Path clientEvidence;
+
     private static final String ENUM_SQL = "SELECT CASE i WHEN 0 THEN 'a' WHEN 1 THEN 'b' ELSE NULL END"
             + "::ENUM('a','b') AS e FROM range(3) t(i) ORDER BY i";
 
@@ -148,33 +149,14 @@ class DecodedDictionaryResultsTest {
      */
     @Test
     void jdbcUrlPropertyDecodesLabelsAndListElements() throws Exception {
-        Class<?> driver = Class.forName("org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver");
-        var jar = java.nio.file.Path.of(driver.getProtectionDomain().getCodeSource().getLocation().toURI());
-        var digest = java.security.MessageDigest.getInstance("SHA-256");
-        try (var input = new java.security.DigestInputStream(java.nio.file.Files.newInputStream(jar), digest)) {
-            input.transferTo(java.io.OutputStream.nullOutputStream());
-        }
-        System.out.println("Dictionary JDBC client artifact=" + jar.getFileName() + " sha256="
-                + java.util.HexFormat.of().formatHex(digest.digest()));
+        assertThrows(ClassNotFoundException.class, () -> Class.forName(
+                "org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver", false, getClass().getClassLoader()));
         for (Case input : List.of(new Case(ENUM_SQL, Arrays.asList("a", "b", null)),
                 new Case("SELECT ['a'::ENUM('a','b'),NULL] AS e", List.of("[a, null]")))) {
             try (var fixture = new Fixture(input.sql(), "complete", true, true)) {
-                Properties settings = new Properties();
-                settings.setProperty("useEncryption", "false");
-                settings.setProperty("threadPoolSize", "1");
-                settings.setProperty("useClientCache", "false");
                 String url = "jdbc:arrow-flight-sql://localhost:" + fixture.server.getPort()
                         + "?x-flight-dictionary-mode=decoded";
-                try (var connection = DriverManager.getConnection(url, settings);
-                        var prepared = connection.prepareStatement(input.sql())) {
-                    assertEquals("19.0.0", connection.getMetaData().getDriverVersion());
-                    try (ResultSet rows = prepared.executeQuery()) {
-                        assertJdbcRows(input, rows);
-                    }
-                    try (var statement = connection.createStatement(); ResultSet rows = statement.executeQuery(input.sql())) {
-                        assertJdbcRows(input, rows);
-                    }
-                }
+                runJdbcChild(url, input.sql(), input.sql().equals(ENUM_SQL) ? "enum" : "list");
                 assertTrue(fixture.endpointReads.get() >= 2, "DoGet used the separate endpoint");
             }
         }
@@ -440,29 +422,78 @@ class DecodedDictionaryResultsTest {
     }
 
     /**
-     * Checks real JDBC getters against independently specified labels or array contents.
+     * Runs the client in a resource-bounded child with no parent server/test dependencies.
      *
-     * @param input query and expected JDBC values
-     * @param rows actual unmodified driver result
-     * @throws Exception on JDBC failure
+     * @param url fixed parent fixture URL
+     * @param sql fixed native query
+     * @param kind enum or list fixture
+     * @throws Exception on client setup, failure or timeout
      */
-    private static void assertJdbcRows(Case input, ResultSet rows) throws Exception {
-        List<String> actual = new ArrayList<>();
-        while (rows.next()) {
-            String text = rows.getString(1);
-            Object object = rows.getObject(1);
-            boolean wasNull = rows.wasNull();
-            if (object instanceof java.sql.Array array) {
-                actual.add(Arrays.deepToString((Object[]) array.getArray()));
-                array.free();
-                assertEquals("[\"a\",null]", text);
-            } else {
-                actual.add(object == null ? null : object.toString());
-                assertEquals(object, text);
+    private void runJdbcChild(String url, String sql, String kind) throws Exception {
+        String configured = System.getProperty("dictionary.jdbc.clientJar");
+        assertTrue(configured != null && !configured.isBlank(), "Maven must stage the external JDBC client");
+        java.nio.file.Path jar = java.nio.file.Path.of(configured).toAbsolutePath();
+        assertTrue(java.nio.file.Files.isRegularFile(jar), "The staged JDBC client must exist");
+        java.nio.file.Path classes = clientEvidence.resolve("probe-classes");
+        String resource = JdbcDictionaryClientProbe.class.getName().replace('.', '/') + ".class";
+        java.nio.file.Path probe = classes.resolve(resource);
+        java.nio.file.Files.createDirectories(probe.getParent());
+        if (!java.nio.file.Files.exists(probe)) {
+            try (var input = java.util.Objects.requireNonNull(
+                    JdbcDictionaryClientProbe.class.getResourceAsStream("JdbcDictionaryClientProbe.class"))) {
+                java.nio.file.Files.copy(input, probe);
             }
-            assertEquals(object == null, wasNull);
         }
-        assertEquals(input.expected(), actual);
+        List<String> command = List.of(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Xmx128m", "-XX:MaxDirectMemorySize=64m", "-XX:ActiveProcessorCount=1",
+                "--add-opens=java.base/java.nio=ALL-UNNAMED", "-cp",
+                classes + java.io.File.pathSeparator + jar, JdbcDictionaryClientProbe.class.getName(), url, sql, kind);
+        java.nio.file.Path output = clientEvidence.resolve(kind + "-child.log");
+        System.out.println("Dictionary JDBC child command=" + command);
+        Process child = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        try {
+            assertTrue(child.waitFor(30, TimeUnit.SECONDS), "The bounded JDBC child did not finish");
+            assertEquals(0, child.exitValue(), "The isolated JDBC getters failed");
+        } finally {
+            stopJdbcChild(child);
+            System.out.print(java.nio.file.Files.readString(output));
+            System.out.println("Dictionary JDBC child exit=" + child.exitValue() + " kind=" + kind);
+        }
+    }
+
+    /**
+     * Terminates only one owned child and its descendants within a bounded cleanup interval.
+     *
+     * @param child exact process started by this fixture
+     */
+    private static void stopJdbcChild(Process child) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            List<ProcessHandle> owned = new ArrayList<>(child.descendants().toList());
+            owned.add(child.toHandle());
+            for (ProcessHandle process : owned) {
+                if (process.isAlive()) {
+                    process.destroyForcibly();
+                }
+            }
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (owned.stream().anyMatch(ProcessHandle::isAlive) && System.nanoTime() < deadline) {
+                try {
+                    if (child.isAlive()) {
+                        child.waitFor(50, TimeUnit.MILLISECONDS);
+                    } else {
+                        Thread.sleep(10);
+                    }
+                } catch (InterruptedException error) {
+                    interrupted = true;
+                }
+            }
+            assertTrue(owned.stream().noneMatch(ProcessHandle::isAlive), "Owned JDBC child did not terminate");
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     /**

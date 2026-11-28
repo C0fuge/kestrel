@@ -526,7 +526,8 @@ dictionary streams use additional per-batch Arrow value buffers and ordinary IPC
 writes are configured. Plain streams keep their existing path. Producer buffer counters retain their
 existing meaning; they do not measure post-decoder buffers or network bytes. Parameter upload schemas and internal dictionary merge restrictions are unchanged;
 this option does not implement additional JDBC accessors for every Arrow complex type. The unmodified
-JDBC19 client is a test-only dependency and is not included in the server's runtime library set.
+JDBC19 test client is staged separately and runs in bounded child JVMs, outside the server and parent test
+classpaths.
 
 Result streams can be sent with Arrow IPC body compression (Zstandard or LZ4 frames) for slow links. It is
 off unless asked: a client sends the call header `arrow-compression: zstd` or `lz4` (or `none`) on its DoGet

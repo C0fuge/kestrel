@@ -64,6 +64,7 @@
         <curator.version>5.2.0</curator.version>
         <lz4-java.version>1.10.4</lz4-java.version>
         <arrow.version>19.0.0</arrow.version>
+        <dictionary.jdbc.clientJar>${project.build.directory}/test-clients/flight-sql-jdbc-driver-${arrow.version}.jar</dictionary.jdbc.clientJar>
         <guava.version>32.1.3-jre</guava.version>
         <jooq.version>3.21.6</jooq.version>
         <!-- Pinned to 1.5.6: the hadoopfs (docker/scripts/build_duckdb_hdfs.sh) and httpfs extension
@@ -563,20 +564,6 @@
             <version>1</version>
         </dependency>
 
-        <!-- Unmodified shaded JDBC client exercises dictionary result compatibility only in tests. -->
-        <dependency>
-            <groupId>org.apache.arrow</groupId>
-            <artifactId>flight-sql-jdbc-driver</artifactId>
-            <version>${arrow.version}</version>
-            <scope>test</scope>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-
         <!-- JUnit для тестов -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -646,6 +633,8 @@
                 <configuration>
                     <excludedGroups>${excludedGroups}</excludedGroups>
                     <systemPropertyVariables>
+                        <!-- External JDBC client stays outside the parent test/runtime classpaths. -->
+                        <dictionary.jdbc.clientJar>${dictionary.jdbc.clientJar}</dictionary.jdbc.clientJar>
                         <!-- s3:// data directories in tests load the real s3 plugin, built before this module -->
                         <arrowflight.plugins.dir>${project.basedir}/../flight-plugin-s3/target/plugin</arrowflight.plugins.dir>
                         <!-- Iceberg catalog tests: DuckDB's iceberg/avro extensions (v1.4.5/<platform>/
@@ -729,6 +718,27 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.7.0</version>
                 <executions>
+                    <!-- Resolve the unmodified shaded test client without adding its embedded version
+                         resources to the parent test classpath or server dependency graph. -->
+                    <execution>
+                        <id>dictionary-jdbc-test-client</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.apache.arrow</groupId>
+                                    <artifactId>flight-sql-jdbc-driver</artifactId>
+                                    <version>${arrow.version}</version>
+                                    <type>jar</type>
+                                    <outputDirectory>${project.build.directory}/test-clients</outputDirectory>
+                                    <destFileName>flight-sql-jdbc-driver-${arrow.version}.jar</destFileName>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
                     <!-- target/libs: the Hadoop client libraries the shaded jar leaves to the deployment
                          (scope provided here), mediated against the server's own libraries so no jar
                          repeats one of the shaded jar. Start: java -cp '<shaded jar>:libs/*' (release
