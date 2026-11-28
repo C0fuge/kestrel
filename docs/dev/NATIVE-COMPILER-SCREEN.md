@@ -18,6 +18,50 @@ The pinned JDBC `v1.5.6.0` commit is
 `a561d2ddadde231402411ce76112779bc34b57f0`. Its `src/duckdb` is vendored,
 not a submodule; the source version records DuckDB `v1.5.6` / `069cc9f9b5`,
 whose full upstream tag commit is `069cc9f9b5be802405797faecc284961b07c70ef`.
+
+## Retained binary smoke continuation
+
+`Retained native correctness smoke` is a separate manual workflow. It reuses the
+completed GCC/Clang binaries from run `46062127296`, source
+`c644c75de1f81a73c7e21ad5d04f6bb5eb5b9bae`, artifact `15230328996`, whose ZIP SHA-256 is
+`078f77f4cd9a075b3a9cb8339e6f883feaeb0bc0a3ff7187469e1a252a93543d`.
+Both builds finished successfully; the original job subsequently received HTTP403
+while downloading `httpfs.duckdb_extension.gz`, before any correctness smoke.
+The continuation does not rebuild an engine and cannot pass on download or identity
+checks alone. It requires every unchanged stock/GCC/Clang smoke, selected upstream
+test, cancellation/readiness/termination check, native limit, signed extension load,
+common corpus and actual mapped JNI/runtime check to pass.
+
+The runner verifies exact run/artifact identity and digest before safe ZIP extraction,
+both complete input manifests, source pins/archive, actual compiler selectors and
+resource frames, original successful phase states, and fixed JAR/JNI/test-JAR hashes.
+It replays the existing compiler validator on a separate writable metadata projection;
+the original archive and extracted input tree stay read-only. New binary copies, ELF
+headers/dependencies/version requirements, JAR class/resource inventories, Java/JFR/GC
+results, process resources, current-host snapshots and all failed attempts are written
+separately. All three ELF inputs are checked before any smoke starts; a failed smoke
+does not silently skip the remaining variant diagnostics or produce success.
+
+Signed `httpfs` and `iceberg` bytes come from the exact mirrored `ci-assets` release
+asset `680307923`, `duckdb-extensions-v1.5.6.tar.zst`, SHA-256
+`de7b2385bb78f3c2a2e11ab7916a90e17b091b3857acf52881808bddb4758da5`.
+Only unique regular `v1.5.6/linux_amd64` members are copied, their child hashes are
+retained, and every existing signature/version check remains enabled. There is no
+fallback to unsigned loads or rebuilding/downloading a different compiler variant.
+The workflow uses `contents: read` and `actions: read`. One monotonic 22-minute
+work budget covers setup, downloads and all variants; each fetch, ELF inspection and
+smoke wait is clamped to the remaining allowance, including process-stop time. Budget
+exhaustion is an explicit failure, even with partial successful variants. The 25-minute
+step leaves three minutes for controller finalization; the 35-minute job also contains
+setup/checks and the always-run sealing/upload steps. Its retention margin depends on
+setup duration. An always-run finalizer seals partial output after controller death
+without creating success. Results are correctness evidence, not
+a performance ranking, steady-state proof or adoption/deployment approval.
+They describe the recorded hosted-runner/JDK runtime; a different benchmark image
+still needs its own compatibility checks before timing those binaries there.
+
+## Native build provenance
+
 Before building, the runner retains both tag API responses, the immutable-commit
 source archive and its SHA-256, and verifies the version and exact decoder bytes.
 The archive hash is recorded from the downloaded bytes, not presented as an
