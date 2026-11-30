@@ -499,9 +499,8 @@ partial-mode clients read the endpoint's next location; DoGet calls of queries a
 and waits up to that many seconds for its running calls before shutting the Flight transport down.
 Dependent cleanup follows the worker-return boundary below. The stop runs as a Hadoop shutdown hook ahead of
 Hadoop's own `FileSystem` close. With 0 transport shutdown starts without draining, and answers still being
-sent can fail with `INTERNAL` (an HTTP/2 stream reset), which clients do not retry. Keep it below the stop timeout of
-the service manager: Kubernetes' grace period is 30 s; `docker stop` waits only 10 s by default, so use `docker stop
--t 25` (or more), or `--stop-timeout` on the container.
+sent can fail with `INTERNAL` (an HTTP/2 stream reset), which clients do not retry. Configure the process
+stop deadline to allow the intended drain and cleanup.
 
 Successful `stopAsync()` completion follows actual owned Flight-worker return and once-only dependent
 cleanup attempts. Exceptional completion reports failure and does not prove quiescence or closed resources.
