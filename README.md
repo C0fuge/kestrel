@@ -496,15 +496,16 @@ published, so its files fail plans instead of leaving answers.
 `docker stop`, a rolling restart): it first leaves the cluster's pool (other nodes stop planning on it), then answers
 new queries with `UNAVAILABLE 'The server is stopping; retry the query'` (clients retry on another node,
 partial-mode clients read the endpoint's next location; DoGet calls of queries already planned on it still run)
-and waits up to that many seconds for its running calls; only then it shuts the Flight server down and closes
-DuckDB, its cluster member and Hadoop's FileSystems (the stop runs as a Hadoop shutdown hook ahead of Hadoop's own
-`FileSystem` close); a node without running answers stops at once. With 0 the node stops at once and the answers it is still
-sending fail with `INTERNAL` (an HTTP/2 stream reset), which clients do not retry. Keep it below the stop timeout of
+and waits up to that many seconds for its running calls before shutting the Flight transport down.
+Dependent cleanup follows the worker-return boundary below. The stop runs as a Hadoop shutdown hook ahead of
+Hadoop's own `FileSystem` close. With 0 transport shutdown starts without draining, and answers still being
+sent can fail with `INTERNAL` (an HTTP/2 stream reset), which clients do not retry. Keep it below the stop timeout of
 the service manager: Kubernetes' grace period is 30 s; `docker stop` waits only 10 s by default, so use `docker stop
 -t 25` (or more), or `--stop-timeout` on the container.
 
 Successful `stopAsync()` completion follows actual owned Flight-worker return and once-only dependent
-cleanup attempts. Exceptional completion reports failure and does not prove quiescence or closed resources. `stop()` waits at most `shutdownDrainSeconds + 30` seconds (the existing hook budget);
+cleanup attempts. Exceptional completion reports failure and does not prove quiescence or closed resources.
+`stop()` waits at most `shutdownDrainSeconds + 30` seconds (the existing hook budget);
 a pending call retains dependencies and an owner coordinator finishes cleanup after late workers return.
 An interrupted or timed-out caller does not cancel that shared cleanup. The coordinator is non-daemon
 for manual shutdown; JVM/process shutdown deadlines can still prevent eventual Java cleanup. This is
