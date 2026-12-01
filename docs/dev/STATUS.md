@@ -11,8 +11,14 @@ failure for 30 days. See [CI automation](CI-AUTOMATION.md) and
 
 The new lifecycle tests no longer assert process-global native-library absence:
 other tests may legitimately load DuckDB in the reused Surefire JVM. Owned-memory,
-executor-return, cancellation and ordering assertions remain. Runtime changes
-still require targeted FAST and final FULL CI; no speedup is claimed.
+executor-return, cancellation and ordering assertions remain.
+
+[FAST 46760956721](https://github.com/C0fuge/kestrel/actions/runs/46760956721)
+passed all 44 selected regressions. [Final FULL 46761882812](https://github.com/C0fuge/kestrel/actions/runs/46761882812)
+on exact `fc7b63181ec607349f05299fd71807fdda166737` passed 2,190 tests with one
+skip and zero failures/errors. All three raw artifacts were retained and collected.
+This checkpoint changes documentation only after that verified source revision;
+no speedup is claimed.
 
 ## Current checkpoint (2026-11-28)
 
