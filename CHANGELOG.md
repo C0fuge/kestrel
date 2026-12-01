@@ -9,6 +9,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Describe/pruning integer-literal checks scan the same bounded ASCII grammar without
+  allocating regex matchers; SQL text, cache keys and comparison rules are unchanged.
 - CI retains successful and failed test/static-analysis reports and standalone correctness
   logs, with JSON summaries and a resumable exact-run driver that never reruns a workflow.
 - Server shutdown retains query dependencies until owned Flight handlers return. Concurrent

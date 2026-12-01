@@ -1,5 +1,20 @@
 # Server development status (cloud + local)
 
+## Bounded integer scanner experiment (2026-12-02)
+
+Post-lifecycle screening [46765442423](https://github.com/C0fuge/kestrel/actions/runs/46765442423)
+passed every answer gate. Its two paired rounds show only indicative QPS ratios
+and variable tails; no causal speedup is established. Four JFR recordings identify
+integer matchers in `DescribeKey.literalOfComparison` as 0.65–0.83% of estimated
+server-thread allocation weight, including warmup. Java CPU samples for that
+method are sparse and native C++ execution is opaque to these recordings.
+
+The experiment replaces only the `[0-9]{1,9}` / `[0-9]{1,18}` predicate with a
+bounded ASCII scan. Old regex oracles test boundaries and mixed/Unicode text;
+public describe and pruning shape checks retain their separate length limits.
+SQL text, cache-key construction, decimal/date handling and planning are unchanged.
+FAST correctness and paired allocation/latency measurements remain required.
+
 ## Automated checks (2026-12-02)
 
 The prepared shutdown/footer change now includes deterministic CI orchestration:
