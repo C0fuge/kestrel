@@ -26,10 +26,6 @@ import pro.surpin.data.arrowflight.server.services.TimeTravelClause.Token;
  */
 public final class DescribeKey {
 
-    /** An integer literal that is always an INTEGER in DuckDB (below 2^31). */
-    private static final Pattern SMALL_INTEGER = Pattern.compile("[0-9]{1,9}");
-    /** An integer literal of a pruning shape: any that fits a {@code long}. */
-    private static final Pattern LONG_INTEGER = Pattern.compile("[0-9]{1,18}");
     /** A decimal literal of a pruning shape (no exponent). */
     private static final Pattern DECIMAL = Pattern.compile("[0-9]{1,18}\\.[0-9]{1,18}");
     /** The string of a {@code DATE '...'} literal of a pruning shape. */
@@ -241,7 +237,7 @@ public final class DescribeKey {
         LiteralKind kind;
         int before = i - 1;
         if (token.kind() == Kind.NUMBER) {
-            if ((pruning ? LONG_INTEGER : SMALL_INTEGER).matcher(token.text()).matches()) {
+            if (isIntegerLiteral(token.text(), pruning)) {
                 kind = LiteralKind.INTEGER;
             } else if (pruning && DECIMAL.matcher(token.text()).matches()) {
                 kind = LiteralKind.DECIMAL;
@@ -269,6 +265,27 @@ public final class DescribeKey {
         return isOther(next, ")")
                 || next.kind() == Kind.WORD && FOLLOWERS.contains(next.text().toUpperCase(Locale.ROOT))
                 ? kind : null;
+    }
+
+    /**
+     * Checks the exact ASCII integer grammar used by describe and pruning shapes.
+     *
+     * @param text token text
+     * @param pruning whether to allow eighteen digits instead of nine
+     * @return true for one to the allowed number of ASCII digits
+     */
+    static boolean isIntegerLiteral(String text, boolean pruning) {
+        int length = text.length();
+        if (length == 0 || length > (pruning ? 18 : 9)) {
+            return false;
+        }
+        for (int i = 0; i < length; i++) {
+            char digit = text.charAt(i);
+            if (digit < '0' || digit > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

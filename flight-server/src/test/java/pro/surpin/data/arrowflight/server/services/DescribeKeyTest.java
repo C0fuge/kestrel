@@ -9,15 +9,23 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Random;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Tests the describe cache key that point queries differing in their key share (item 40 (b)). */
 @Tag("unit")
 class DescribeKeyTest {
+
+    /** The previous describe integer grammar, retained as an independent oracle. */
+    private static final Pattern SMALL_INTEGER_ORACLE = Pattern.compile("[0-9]{1,9}");
+    /** The previous pruning integer grammar, retained as an independent oracle. */
+    private static final Pattern LONG_INTEGER_ORACLE = Pattern.compile("[0-9]{1,18}");
 
     /** Pairs of texts that share one description. */
     private static final String[][] SAME = {
@@ -70,6 +78,87 @@ class DescribeKeyTest {
             assertEquals(DescribeKey.of(pair[0]), DescribeKey.of(pair[1]), pair[0]);
             assertNotEquals(pair[0], DescribeKey.of(pair[0]), pair[0]);
         }
+    }
+
+    /** Checks digit boundaries, ASCII, Unicode and deterministic mixed strings against the old regexes. */
+    @Test
+    void integerGrammarMatchesPreviousPatterns() {
+        for (String text : List.of("", "0", "7", "000000000", "123456789", "0000000000",
+                "1234567890", "000000000000000000", "123456789012345678",
+                "0000000000000000000", "1234567890123456789", "+1", "-1", "1.0", "1e5",
+                "1E+5", " 1", "1 ", "1\n", "1\r", "1\r\n", "\n1", "\u0661", "\uFF11",
+                "1\u0661", "1\uFF11", "\uD835\uDFCE", "1\u2028", "1\u2029")) {
+            assertIntegerGrammar(text);
+        }
+        for (char character = 0; character < 128; character++) {
+            assertIntegerGrammar(String.valueOf(character));
+        }
+        Random random = new Random(0x5EED);
+        String alphabet = "0123456789abcdef+-.eE\r\n\u0661\uFF11";
+        for (int sample = 0; sample < 1000; sample++) {
+            int length = random.nextInt(22);
+            StringBuilder text = new StringBuilder(length);
+            for (int i = 0; i < length; i++) {
+                text.append((char) ('0' + random.nextInt(10)));
+            }
+            if (sample % 2 == 0 && length > 0) {
+                text.setCharAt(random.nextInt(length), alphabet.charAt(random.nextInt(alphabet.length())));
+            }
+            assertIntegerGrammar(text.toString());
+        }
+    }
+
+    /** Keeps describe keys shared through nine digits and distinct beyond that boundary. */
+    @Test
+    void describeShapeUsesNineDigitBoundary() {
+        String prefix = "SELECT * FROM s.t WHERE k = ";
+        for (String literal : List.of("0", "000000000", "123456789")) {
+            String sql = prefix + literal;
+            DescribeKey.Shape shape = DescribeKey.shape(sql);
+            assertNotNull(shape, sql);
+            assertEquals(DescribeKey.of(prefix + "7"), shape.key(), sql);
+            assertEquals(1, shape.literals().size(), sql);
+            DescribeKey.Span span = shape.literals().get(0);
+            assertEquals(DescribeKey.LiteralKind.INTEGER, span.kind(), sql);
+            assertEquals(literal, sql.substring(span.start(), span.end()), sql);
+        }
+        for (String literal : List.of("0000000000", "1234567890", "123456789012345678",
+                "1234567890123456789")) {
+            String sql = prefix + literal;
+            assertNull(DescribeKey.shape(sql), sql);
+            assertEquals(sql, DescribeKey.of(sql), sql);
+        }
+    }
+
+    /** Keeps pruning shapes shared through eighteen digits while preserving describe-key separation. */
+    @Test
+    void pruningShapeUsesEighteenDigitBoundary() {
+        String prefix = "SELECT * FROM s.t WHERE k = ";
+        for (String literal : List.of("0", "123456789", "0000000000", "1234567890",
+                "000000000000000000", "123456789012345678")) {
+            String sql = prefix + literal;
+            DescribeKey.Shape shape = DescribeKey.pruningShape(sql);
+            assertNotNull(shape, sql);
+            assertEquals(DescribeKey.pruningShape(prefix + "7").key(), shape.key(), sql);
+            assertNotEquals(DescribeKey.of(sql), shape.key(), sql);
+            assertEquals(1, shape.literals().size(), sql);
+            DescribeKey.Span span = shape.literals().get(0);
+            assertEquals(DescribeKey.LiteralKind.INTEGER, span.kind(), sql);
+            assertEquals(literal, sql.substring(span.start(), span.end()), sql);
+        }
+        for (String literal : List.of("0000000000000000000", "1234567890123456789")) {
+            assertNull(DescribeKey.pruningShape(prefix + literal), literal);
+        }
+    }
+
+    /**
+     * Compares both supported digit bounds with their original regex grammar.
+     *
+     * @param text candidate token text
+     */
+    private static void assertIntegerGrammar(String text) {
+        assertEquals(SMALL_INTEGER_ORACLE.matcher(text).matches(), DescribeKey.isIntegerLiteral(text, false), text);
+        assertEquals(LONG_INTEGER_ORACLE.matcher(text).matches(), DescribeKey.isIntegerLiteral(text, true), text);
     }
 
     /** Verifies texts whose literals can change the answer's columns or the bind keep their own key. */
