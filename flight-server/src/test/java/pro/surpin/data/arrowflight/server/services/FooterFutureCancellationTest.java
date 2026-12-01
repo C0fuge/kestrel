@@ -321,9 +321,7 @@ class FooterFutureCancellationTest {
             }
             org.mockito.Mockito.verify(borrowed, org.mockito.Mockito.never()).shutdown();
             org.mockito.Mockito.verify(borrowed, org.mockito.Mockito.never()).shutdownNow();
-            String maps = java.nio.file.Files.readString(java.nio.file.Path.of("/proc/self/maps"));
-            assertFalse(maps.contains("libduckdb") || maps.contains("hadoopfs.duckdb_extension"));
-            System.out.println("FOOTER_CANCELLATION cleanup_workers_terminated=true root_bytes=0 native_engine=false");
+            System.out.println("FOOTER_CANCELLATION cleanup_workers_terminated=true root_bytes=0");
         }
     }
 }

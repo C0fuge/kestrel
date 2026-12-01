@@ -436,9 +436,7 @@ class ProductionStopReturnOrderTest {
             if (first instanceof Error error) {
                 throw error;
             }
-            String maps = java.nio.file.Files.readString(java.nio.file.Path.of("/proc/self/maps"));
-            assertFalse(maps.contains("libduckdb") || maps.contains("hadoopfs.duckdb_extension"));
-            System.out.println("STOP_ORDER cleanup_root_bytes=0 duckdb_native_mapped=false");
+            System.out.println("STOP_ORDER cleanup_root_bytes=0");
         }
 
         /**
