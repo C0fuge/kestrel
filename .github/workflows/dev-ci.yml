@@ -3,6 +3,7 @@
 # runtime libs set published as a pre-release of this repository. Test inputs come from the
 # `ci-assets` release.
 name: Dev CI
+run-name: ${{ inputs.request_id && format('Dev CI [{0}]', inputs.request_id) || 'Dev CI' }}
 
 on:
   push:
@@ -15,6 +16,10 @@ on:
       - "observability/**"
   workflow_dispatch:
     inputs:
+      request_id:
+        description: "Optional caller-generated identifier for matching a dispatch to its exact run"
+        type: string
+        default: ""
       package:
         description: "Also publish a linux-only jar + plugins dir + libs set as a release server-<version>-<sha> (after every service-*.yml run on the commit is green)"
         type: boolean
@@ -54,6 +59,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: CI helper regression checks
+        run: python3 -m unittest discover -s tools/ci -p 'test_*.py'
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           java-version: 21
@@ -185,6 +192,7 @@ jobs:
           fi
 
       - name: Fast tier - build + tests of the named modules, Checkstyle (intermediate branch check)
+        id: fast_build
         if: env.FAST == 'true'
         env:
           LD_LIBRARY_PATH: ${{ env.HADOOPFS_LIBS }}
@@ -203,6 +211,7 @@ jobs:
           -Dhadoopfs.it.extension="$HADOOPFS_IT"
 
       - name: Build, all tests (no perf / real-services), Checkstyle, SpotBugs
+        id: full_build
         if: env.FAST != 'true'
         env:
           LD_LIBRARY_PATH: ${{ env.HADOOPFS_LIBS }}
@@ -396,30 +405,52 @@ jobs:
 
       - name: Test summary
         if: always()
+        env:
+          BUILD_OUTCOME: ${{ env.FAST == 'true' && steps.fast_build.outcome || steps.full_build.outcome }}
+          TEST_TIER: ${{ env.FAST == 'true' && 'fast' || 'full' }}
+          MODULES: ${{ inputs.modules }}
+          TESTS: ${{ inputs.tests }}
         run: |
-          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
-          import glob, xml.etree.ElementTree as ET
-          rows, total = {}, [0, 0, 0, 0]
-          for f in glob.glob("*/target/surefire-reports/TEST-*.xml"):
-              s = ET.parse(f).getroot()
-              mod = f.split("/")[0]
-              r = rows.setdefault(mod, [0, 0, 0, 0])
-              for i, k in enumerate(("tests", "failures", "errors", "skipped")):
-                  r[i] += int(s.get(k, 0))
-                  total[i] += int(s.get(k, 0))
-          print("| module | tests | failures | errors | skipped |\n|---|---|---|---|---|")
-          for mod, r in sorted(rows.items()):
-              print(f"| {mod} | " + " | ".join(map(str, r)) + " |")
-          print("| **total** | " + " | ".join(map(str, total)) + " |")
-          EOF
+          python3 tools/ci/test-report.py --output target/ci-test-summary \
+            --build-outcome "${BUILD_OUTCOME:-unknown}" --tier "$TEST_TIER" \
+            --modules "$MODULES" --tests "$TESTS" --github-summary "$GITHUB_STEP_SUMMARY"
 
       - name: Surefire reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: surefire-reports
           path: "*/target/surefire-reports/"
-          retention-days: 7
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Machine summary and static analysis reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-test-summary
+          path: |
+            target/ci-test-summary/
+            target/checkstyle*.xml
+            */target/checkstyle*.xml
+            target/spotbugs*.xml
+            */target/spotbugs*.xml
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Standalone correctness logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone-correctness-logs
+          path: |
+            ${{ runner.temp }}/dc35/*.log
+            ${{ runner.temp }}/dc35/cp.txt
+            ${{ runner.temp }}/m39/*.log
+            ${{ runner.temp }}/m39/cp.txt
+            ${{ runner.temp }}/m40/*.log
+            ${{ runner.temp }}/m40/cp.txt
+          retention-days: 30
           if-no-files-found: ignore
 
   # SERVICE MATRIX gate (item 25): the pre-release is published only when the latest run of every
