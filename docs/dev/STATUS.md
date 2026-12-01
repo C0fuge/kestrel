@@ -1,5 +1,19 @@
 # Server development status (cloud + local)
 
+## Automated checks (2026-12-02)
+
+The prepared shutdown/footer change now includes deterministic CI orchestration:
+one dispatch bound to a UUID, exact commit and attempt; bounded observation;
+raw ZIP retention with SHA-256; and machine-readable test counts. Surefire,
+Checkstyle/SpotBugs and standalone correctness logs are retained on success and
+failure for 30 days. See [CI automation](CI-AUTOMATION.md) and
+[report semantics](CI-REPORTS.md). All 110 Python helper regressions passed locally.
+
+The new lifecycle tests no longer assert process-global native-library absence:
+other tests may legitimately load DuckDB in the reused Surefire JVM. Owned-memory,
+executor-return, cancellation and ordering assertions remain. Runtime changes
+still require targeted FAST and final FULL CI; no speedup is claimed.
+
 ## Current checkpoint (2026-11-28)
 
 Integration `0b7c1ba3` adds explicit decoded dictionary query results, execution-owned
