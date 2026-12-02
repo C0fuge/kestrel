@@ -3,6 +3,7 @@
 
 import argparse
 import csv
+import functools
 import hashlib
 import json
 import os
@@ -379,13 +380,15 @@ def matching_answers(first, second):
 
 
 def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_set, options,
-                  native_jar=None, native_runtime_sha=None):
+                  native_jar=None, native_runtime_sha=None, image_id=None, container_executor=None):
     """Run one dedicated container while retaining cgroup counters and full logs."""
+    if image_id is not None and (not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) or container_executor is None):
+        raise ValueError("An exact prepared image requires its verified bounded executor")
     output.mkdir(parents=True)
     SYSTEM["save_host_snapshot"](output / "system-host-before.json", output)
     print(f"Starting {output.name}; complete Maven log: {output.name}/maven.log", flush=True)
     cpu = ["--cpuset-cpus=" + cpu_set] if cpu_mode == "pinned" else ["--cpus=4"]
-    command = ["docker", "run", "--name", name, "--hostname", "screen-node",
+    command = ["docker", "run", *([] if image_id is None else ["--pull=never"]), "--name", name, "--hostname", "screen-node",
                "--add-host", "screen-node:127.0.0.1", "--network", "host",
                *cpu, "--memory=8g", "--memory-swap=8g", "--user", f"{os.getuid()}:{os.getgid()}",
                "-e", "HOME=/tmp", "-e", "MAVEN_CONFIG=/tmp/.m2", "-e", "LC_ALL=C.UTF-8",
@@ -394,11 +397,13 @@ def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_se
                "-v", str(output.parent / "container-passwd") + ":/etc/passwd:ro",
                "-v", str(output.parent / "container-group") + ":/etc/group:ro",
                *([] if native_jar is None else ["-v", str(native_jar["path"]) + ":" + NATIVE_MOUNT + ":ro"]),
-               "-v", str(cache) + ":/maven-cache", "-w", "/work", IMAGE,
+               "-v", str(cache) + ":/maven-cache", "-w", "/work", image_id or IMAGE,
                *SYSTEM["wrapped_trial"]([
                    "mvn", "-B", "-ntp", "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
                    *arguments, *options, *native_arguments(native_jar, native_runtime_sha)])]
     save_json(output / "command.json", command)
+    if image_id is not None:
+        return container_executor(command, output, source)
     process = None
     try:
         with (output / "maven.log").open("w") as log, (output / "cgroup.jsonl").open("w") as metrics:
@@ -432,7 +437,7 @@ def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_se
         subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, check=False)
 
 
-def main():
+def main(prepared_executor=None, expected_native_runtime=None, prepared_cache=None):
     """Build both revisions, measure alternating pairs and write an auditable summary."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
@@ -440,7 +445,18 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline-native-jar", type=Path)
     parser.add_argument("--candidate-native-jar", type=Path)
+    parser.add_argument("--prepared-image-id")
     args = parser.parse_args()
+    image = args.prepared_image_id or IMAGE
+    prepared = args.prepared_image_id is not None
+    if prepared:
+        if (not re.fullmatch(r"sha256:[0-9a-f]{64}", image) or prepared_executor is None or prepared_cache is None
+                or not re.fullmatch(r"[0-9a-f]{64}", expected_native_runtime or "")):
+            raise ValueError("Prepared image requires the verified executor, runtime and private cache context")
+    elif any(value is not None for value in (prepared_executor, expected_native_runtime, prepared_cache)):
+        raise ValueError("Prepared execution context requires an exact prepared image")
+    runner = (functools.partial(run_container, image_id=image, container_executor=prepared_executor)
+              if prepared else run_container)
     rounds = int(os.environ.get("SCREEN_ROUNDS", "3"))
     seconds = int(os.environ.get("SCREEN_SECONDS", "15"))
     clients = [int(value) for value in os.environ.get("SCREEN_CLIENTS", "1,8,32").split(",")]
@@ -459,6 +475,8 @@ def main():
     custom_warmup = warmup_seconds != 0 or warmup_mode != "legacy"
     require_warmup_harness(args.candidate.resolve(), warmup_seconds, warmup_mode)
     native_inputs = checked_native_jars(args.baseline_native_jar, args.candidate_native_jar)
+    if prepared and native_inputs is None:
+        raise ValueError("Prepared native screening requires both verified native JARs")
     if native_inputs is not None:
         if options:
             raise ValueError("Native JAR comparisons require identical server options on both sides")
@@ -476,7 +494,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     native_inputs = prepare_native_jars(native_inputs, output)
     sources = {"A": args.baseline.resolve(), "B": args.candidate.resolve()}
-    cache = Path.home() / ".m2/repository"
+    cache = Path(prepared_cache).resolve() if prepared else Path.home() / ".m2/repository"
     cache.mkdir(parents=True, exist_ok=True)
     data = output / "data"
     data.mkdir()
@@ -510,9 +528,12 @@ def main():
               "scope": "embedded server and clients share one JVM; screening ratios, not production QPS"})
     command_log(["lscpu"], output / "hardware.txt")
     command_log(["docker", "version"], output / "docker-version.txt")
-    command_log(["docker", "pull", IMAGE], output / "image-pull.txt")
-    command_log(["docker", "image", "inspect", "--format", "{{.Id}} {{json .RepoDigests}}", IMAGE],
+    if not prepared:
+        command_log(["docker", "pull", IMAGE], output / "image-pull.txt")
+    command_log(["docker", "image", "inspect", "--format", "{{.Id}} {{json .RepoDigests}}", image],
                 output / "image-identity.txt")
+    if prepared and (output / "image-identity.txt").read_text().split()[0] != image:
+        raise ValueError("Actual loaded prepared image differs")
     # The same collector/client implementation measures both source revisions.
     for filename in ("SmallQueryThroughputPerfTest.java", "PerfRunArtifacts.java"):
         source = sources["B"] / HARNESS / filename
@@ -524,16 +545,22 @@ def main():
         shutil.copyfile(native_helper, sources["A"] / HARNESS / native_helper.name)
     identity = re.sub(r"[^A-Za-z0-9_.-]", "-", os.environ.get("GITHUB_RUN_ID", "local"))
     prefix = "opt-screen-" + identity + "-" + str(os.getpid())
-    command_log(["docker", "run", "--rm", "--name", prefix + "-passwd", "--entrypoint", "cat", IMAGE,
-                 "/etc/passwd"], output / "image-passwd.txt")
-    command_log(["docker", "run", "--rm", "--name", prefix + "-group", "--entrypoint", "cat", IMAGE,
-                 "/etc/group"], output / "image-group.txt")
+    if prepared:
+        (output / "image-passwd.txt").write_text("root:x:0:0:root:/root:/bin/sh\n")
+        (output / "image-group.txt").write_text("root:x:0:\n")
+        save_json(output / "container-identity.json", {"source": "synthetic prepared-image identity",
+                  "uid": os.getuid(), "gid": os.getgid()})
+    else:
+        command_log(["docker", "run", "--rm", "--name", prefix + "-passwd", "--entrypoint", "cat", IMAGE,
+                     "/etc/passwd"], output / "image-passwd.txt")
+        command_log(["docker", "run", "--rm", "--name", prefix + "-group", "--entrypoint", "cat", IMAGE,
+                     "/etc/group"], output / "image-group.txt")
     passwd, groups = container_identity((output / "image-passwd.txt").read_text(),
                                        (output / "image-group.txt").read_text(), os.getuid(), os.getgid())
     (output / "container-passwd").write_text(passwd)
     (output / "container-group").write_text(groups)
     for side in ("A", "B"):
-        run_container(prefix + "-build-" + side.lower(), sources[side], output / ("build-" + side),
+        runner(prefix + "-build-" + side.lower(), sources[side], output / ("build-" + side),
                       data, cache, ["package", "-DskipTests", "-Dcheckstyle.skip", "-Dspotbugs.skip"],
                       mode, cpu_set, [])
     if native_inputs is not None:
@@ -544,14 +571,15 @@ def main():
               "-Dperf.dataDir=/data", "-Dperf.output=/output", "-Dperf.heavyEvery=" + str(heavy_every)]
     common += warmup_arguments(warmup_seconds, warmup_mode)
     # Generate and warm the exact data set before either ranked side; preserve this attempt too.
-    run_container(prefix + "-preflight", sources["A"], output / "preflight", data, cache,
+    runner(prefix + "-preflight", sources["A"], output / "preflight", data, cache,
                   common + ["-Dperf.clients=1", "-Dperf.seconds=3"], mode, cpu_set, [],
-                  **({} if native_inputs is None else {"native_jar": native_inputs["A"]}))
+                  **({} if native_inputs is None else {"native_jar": native_inputs["A"],
+                     **({} if expected_native_runtime is None else {"native_runtime_sha": expected_native_runtime})}))
     native_runtime = None
     if native_inputs is not None:
-        native_runtime = verify_native_identity(output / "preflight", native_inputs["A"])
+        native_runtime = verify_native_identity(output / "preflight", native_inputs["A"], expected_native_runtime)
         folder = output / "native-preflight-B"
-        run_container(prefix + "-native-preflight-b", sources["B"], folder, data, cache,
+        runner(prefix + "-native-preflight-b", sources["B"], folder, data, cache,
                       common + ["-Dperf.clients=1", "-Dperf.seconds=3", "-Dperf.nativeIdentityOnly=true"],
                       mode, cpu_set, [], native_jar=native_inputs["B"], native_runtime_sha=native_runtime)
         verify_native_identity(folder, native_inputs["B"], native_runtime)
@@ -563,7 +591,7 @@ def main():
         pair = {}
         for side in order:
             folder = output / f"r{index}-{side}"
-            run_container(prefix + f"-r{index}-" + side.lower(), sources[side], folder, data, cache,
+            runner(prefix + f"-r{index}-" + side.lower(), sources[side], folder, data, cache,
                           common + ["-Dperf.clients=" + ",".join(map(str, clients)), "-Dperf.seconds=" + str(seconds)],
                           mode, cpu_set, options if side == "B" else [],
                           **({} if native_inputs is None else {"native_jar": native_inputs[side],
