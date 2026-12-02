@@ -1,5 +1,13 @@
 # Server development status (cloud + local)
 
+## Integer scanner evaluation (2026-12-02)
+
+PR 13 is not promoted after 80 focused tests, FULL 2,194/0/0/1 and five paired
+8/32-client comparisons. The targeted matcher allocations disappear and RSS is
+lower, but timing benefit is inconsistent and matched-sample maximum latency
+remains higher at 32 clients. Main retains the baseline implementation.
+See [the evaluation and retained evidence](DESCRIBE-LITERAL-SCAN-EVALUATION-2026-12-02.md).
+
 ## Automated checks (2026-12-02)
 
 The prepared shutdown/footer change now includes deterministic CI orchestration:
