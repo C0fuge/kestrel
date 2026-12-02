@@ -38,17 +38,25 @@ dpkg --print-architecture > "$proof/architecture"
 test "$(cat "$proof/architecture")" = amd64
 phase=before
 snapshot before
+phase=apt-preferences
+awk -F '\t' '
+  NF != 2 || $1 !~ /^[a-z0-9][a-z0-9+.-]*(:[a-z0-9][a-z0-9-]*)?$/ ||
+    $2 !~ /^[0-9][A-Za-z0-9.+:~_-]*$/ || seen[$1]++ { exit 1 }
+  { printf "Package: %s\nPin: version %s\nPin-Priority: 1001\n\n", $1, $2 }
+  END { if (NR == 0) exit 1 }
+' "$proof/before/packages.tsv" > "$proof/installed-versions.pref"
+task_apt_options=(-o "Dir::Etc::preferences=$proof/installed-versions.pref")
 phase=apt-update
 apt-get update > "$proof/apt-update.log" 2>&1
 phase=apt-plan
-apt-cache policy python3 time > "$proof/apt-policy.log" 2>&1
-apt-get --simulate install --no-install-recommends --no-upgrade -y python3 time > "$proof/apt-plan.log" 2>&1
+apt-cache "${task_apt_options[@]}" policy python3 time > "$proof/apt-policy.log" 2>&1
+apt-get "${task_apt_options[@]}" --simulate install --no-install-recommends --no-upgrade -y python3 time > "$proof/apt-plan.log" 2>&1
 if grep -Eq '^(Remv|Purg) |^Inst [^ ]+ \[' "$proof/apt-plan.log"; then
   printf '%s\n' 'APT plan changes an installed package' > "$proof/plan-rejected.txt"
   exit 40
 fi
 phase=apt-install
-DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends --no-upgrade -y python3 time > "$proof/apt-install.log" 2>&1
+DEBIAN_FRONTEND=noninteractive apt-get "${task_apt_options[@]}" install --no-install-recommends --no-upgrade -y python3 time > "$proof/apt-install.log" 2>&1
 phase=after
 snapshot after
 phase=tools

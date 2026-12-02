@@ -400,7 +400,8 @@ class NativeToolingImageTest(unittest.TestCase):
         line = next(line for line in recipe.splitlines() if line.startswith("if grep -Eq"))
         pattern = shlex.split(line)[3]
         for text, reject in (("Inst python3 (3.12 Ubuntu)\n", False),
-                             ("Inst libc6 [2.39] (2.40 Ubuntu)\n", True), ("Remv libc6 [2.39]\n", True)):
+                             ("Inst libc6 [2.39] (2.40 Ubuntu)\n", True), ("Remv libc6 [2.39]\n", True),
+                             ("Inst libexpat1 [2.6.1-2ubuntu0.4] (2.6.1-2ubuntu0.8 Ubuntu:24.04/noble-updates [amd64])\n", True)):
             with tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "plan"
                 path.write_text(text)
@@ -413,6 +414,45 @@ class NativeToolingImageTest(unittest.TestCase):
                     self.assertEqual({"python3"}, INV["planned_additions"](path))
         self.assertNotRegex(recipe, r"(?:^|\s)(?:HOME|home|CODEX_HOME)=")
         self.assertIn("--no-install-recommends --no-upgrade -y python3 time", recipe)
+
+    def test_exact_installed_preferences_and_same_policy_apply_to_simulation_and_install(self):
+        """The actual pre-Python recipe preserves epoch/multiarch versions and passes one pin file to every resolver call."""
+        recipe = (TOOL.HERE / "native-tooling/prepare.sh").read_text()
+        generation = recipe.split("phase=apt-preferences\n", 1)[1].split("phase=apt-update\n", 1)[0]
+        inventory = "libexpat1:amd64\t2.6.1-2ubuntu0.4\nlibc6:amd64\t2.39-0ubuntu8.6\nbase-files\t13ubuntu10.3\nepoch-package\t2:1.0+build~1-3\n"
+        wanted = dict(line.split("\t") for line in inventory.splitlines())
+        commands = [line for line in recipe.splitlines() if "${task_apt_options[@]}" in line]
+        self.assertEqual(3, len(commands))
+        # These shell functions record argv only; no APT program is executed.
+        mocks = 'apt-cache() { printf "%s\\n" "$@"; }; apt-get() { printf "%s\\n" "$@"; };\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "before").mkdir()
+            (root / "before/packages.tsv").write_text(inventory)
+            program = "proof=" + shlex.quote(str(root)) + "\n" + generation + mocks + "\n".join(commands)
+            subprocess.run(["bash", "-euo", "pipefail", "-c", program], check=True, capture_output=True)
+            actual = {}
+            for block in (root / "installed-versions.pref").read_text().strip().split("\n\n"):
+                fields = dict(line.split(": ", 1) for line in block.splitlines())
+                self.assertEqual("1001", fields["Pin-Priority"])
+                self.assertTrue(fields["Pin"].startswith("version "))
+                actual[fields["Package"]] = fields["Pin"].removeprefix("version ")
+            self.assertEqual(wanted, actual)
+            for filename in ("apt-policy.log", "apt-plan.log", "apt-install.log"):
+                argv = (root / filename).read_text().splitlines()
+                self.assertEqual(["-o", "Dir::Etc::preferences=" + str(root / "installed-versions.pref")], argv[:2])
+            self.assertIn("--simulate", (root / "apt-plan.log").read_text().splitlines())
+            self.assertNotIn("--simulate", (root / "apt-install.log").read_text().splitlines())
+        for invalid in ("", "broken-row\n", "pkg\t1\npkg\t2\n", "pkg\t*\n", "pkg*\t1\n"):
+            with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "before").mkdir()
+                (root / "before/packages.tsv").write_text(invalid)
+                program = "proof=" + shlex.quote(str(root)) + "\n" + generation
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", program], capture_output=True)
+                self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("apt-mark", recipe)
+        self.assertNotIn("--allow-downgrades", recipe)
 
     def test_finalizer_seals_retained_status_even_if_daemon_cleanup_fails(self):
         """An unavailable daemon cannot turn partial evidence into a reusable image claim."""

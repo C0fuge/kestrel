@@ -44,7 +44,14 @@ copied into the container. APT explicitly requests `python3 time` and their new
 required dependencies, with `--no-upgrade` and no unrelated package list.
 
 Before installation, a retained APT simulation rejects removals and changes to
-installed packages. After installation every prior binary package version must
+installed packages. The exact preinstalled inventory generates a retained
+`installed-versions.pref`, giving each installed binary package/version priority
+1001. Policy, simulation and installation all use this command-scoped preferences
+file; system preference files and package hold/manual state are not modified.
+This prevents incidental dependency upgrades such as the refused `libexpat1`
+change in run `46780393115`. Solver failure remains a failure when the requested
+tools cannot coexist with those versions. See [APT preferences](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.html).
+After installation every prior binary package version must
 remain identical and the added package set must match the plan. Entire JDK file
 bytes/symlink targets and all seven native roles (libc, libstdc++, loader, libgcc,
 libm, libdl and libpthread) require complete resolved-path/hash manifests and ELF
