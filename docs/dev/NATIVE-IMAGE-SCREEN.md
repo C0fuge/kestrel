@@ -1,5 +1,9 @@
 # Prepared-image whole-JAR distribution screen
 
+The [completed distribution evaluation](NATIVE-DISTRIBUTION-EVALUATION-2026-12-02.md)
+retains stock after the GCC screen and Clang confirmation; short-query tails
+prevented adopting the modest aggregate Clang improvement.
+
 The manual `Prepared image whole-JAR distribution screen` workflow verifies the
 successful all-three-variant correctness run `46785896002`/attempt1, artifact
 `15559935577` (SHA `18caad14ac3292a28ff21e182a04a8d4dcb351ab8702039071332392aa060245`).
