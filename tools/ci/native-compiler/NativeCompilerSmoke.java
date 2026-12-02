@@ -153,6 +153,14 @@ public final class NativeCompilerSmoke {
      * @throws Exception when identity differs or cannot be proved
      */
     private static Metrics loadedNative(Path output, String expected) throws Exception {
+        Files.writeString(output.resolve("jvm-maps.txt"), Files.readString(Path.of("/proc/self/maps")),
+                java.nio.file.StandardOpenOption.CREATE_NEW);
+        Files.writeString(output.resolve("java-home.txt"), System.getProperty("java.home") + "\n",
+                java.nio.file.StandardOpenOption.CREATE_NEW);
+        Files.writeString(output.resolve("java-executable.txt"), Path.of("/proc/self/exe").toRealPath() + "\n",
+                java.nio.file.StandardOpenOption.CREATE_NEW);
+        Files.writeString(output.resolve("java-executable.sha256"), sha256(Path.of("/proc/self/exe")) + "\n",
+                java.nio.file.StandardOpenOption.CREATE_NEW);
         List<String> paths = Files.readAllLines(Path.of("/proc/self/maps")).stream()
                 .filter(line -> line.contains("/libduckdb_java"))
                 .map(line -> line.substring(line.indexOf('/')).strip()).distinct().toList();

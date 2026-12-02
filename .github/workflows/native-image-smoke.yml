@@ -1,0 +1,79 @@
+name: Exact prepared image native correctness
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-image-smoke-20261202]
+    paths: [.github/workflows/native-image-smoke.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: native-image-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check image input, runtime, cleanup and backend refusal gates
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/ci -p test_native_image_smoke.py -v
+          python3 -m unittest discover -s tools/ci -p test_native_image_runtime.py -v
+          python3 -m unittest discover -s tools/ci -p test_native_classic_store.py -v
+          bash -n tools/ci/native-compiler/smoke.sh
+          command -v docker zstd gh python3
+      - name: Select classic storage before any exact image load
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-tooling/classic-store.py --output "$RUNNER_TEMP/native-image-backend"
+      - name: Verify the retained image and run all three guest correctness smokes
+        id: work
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-image-smoke.py \
+            --output "$RUNNER_TEMP/native-image-evidence" --work "$RUNNER_TEMP/native-image-work"
+      - name: Stop exact owned guests and retain partial evidence
+        if: always()
+        timeout-minutes: 3
+        env:
+          WORK_STEP_OUTCOME: ${{ steps.work.outcome }}
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-image-smoke.py --finalize \
+            --output "$RUNNER_TEMP/native-image-evidence" --step-outcome "$WORK_STEP_OUTCOME"
+      - name: Show the exact-image result or retained failure
+        if: always()
+        run: |
+          for file in result.json failure.json finalization-failure.json; do
+            if [ -f "$RUNNER_TEMP/native-image-evidence/$file" ]; then
+              cat "$RUNNER_TEMP/native-image-evidence/$file"
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-image-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-image-evidence
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-image-backend-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-image-backend
+          if-no-files-found: warn
+          retention-days: 30
