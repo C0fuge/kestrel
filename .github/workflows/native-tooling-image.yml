@@ -26,8 +26,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tools/ci -p test_native_tooling_image.py -v
+          python3 -m unittest discover -s tools/ci -p test_native_classic_store.py -v
           bash -n tools/ci/native-tooling/prepare.sh
           command -v docker python3
+      - name: Select classic overlay2 on this empty GitHub-hosted preparation runner
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-tooling/classic-store.py --output "$RUNNER_TEMP/native-backend-evidence"
       - name: Prepare only Python3 and GNU time in the pinned Maven runtime
         timeout-minutes: 25 # Internal 22-minute budget reserves controller finalization time.
         run: |
@@ -54,4 +60,12 @@ jobs:
           path: ${{ runner.temp }}/native-tooling-evidence
           include-hidden-files: true
           if-no-files-found: error
+          retention-days: 30
+      - name: Retain separate Docker backend setup evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-backend-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-backend-evidence
+          if-no-files-found: warn
           retention-days: 30

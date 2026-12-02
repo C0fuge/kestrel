@@ -11,6 +11,32 @@ A different config, architecture, repository digest or tag fails without fallbac
 The cached exact image lacks Python3 and `/usr/bin/time`; its stock-only identity
 probe does not establish correctness for rebuilt libraries.
 
+## Docker storage contract
+
+Preparation run `46777513513` stopped before creating any container: Docker 29's
+containerd image store reported the pinned OCI index digest as `image inspect.Id`,
+where the classic store reports the image config digest. The immutable reference,
+platform and config pins remain unchanged. The distinction follows the
+[containerd inspect implementation](https://github.com/moby/moby/blob/master/daemon/containerd/image_inspect.go).
+
+Before any image pull/create, this dedicated GitHub-hosted job runs
+`tools/ci/native-tooling/classic-store.py`. It requires `GITHUB_ACTIONS=true`,
+`RUNNER_ENVIRONMENT=github-hosted`, Linux, a non-root caller, the default Docker
+context/socket, a rootful daemon, and no existing running or stopped containers.
+It preserves daemon settings except `features.containerd-snapshotter=false`,
+restarts only that ephemeral runner's empty daemon when needed, then requires
+actual `overlay2` with no containerd driver declaration. No containers, images or
+volumes are pruned or deleted. Raw daemon config and proxy values are not retained;
+selected before/after backend fields, config hashes and command statuses are in
+the separate `native-backend-<run>-<attempt>` artifact. The existing flat
+`native-tooling-image-<run>-<attempt>` artifact layout stays unchanged.
+
+Future exact-image smoke/screen replay jobs must establish the same backend
+contract **before** pulling or loading the retained image, then retain their own
+backend proof and existing strict image/config/layer checks. Do not execute this
+setup helper on a workstation or self-hosted runner. Docker documents the feature
+and storage separation in its [image store guide](https://docs.docker.com/engine/storage/containerd/).
+
 A new named preparation container uses two CPUs, 2GiB/no-swap and 256 processes,
 with no host credential/cache mounts or privileged daemon. The Maven entrypoint is
 bypassed only during preparation. Only the two reviewed public recipe files are
