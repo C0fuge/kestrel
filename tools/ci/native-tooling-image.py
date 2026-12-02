@@ -72,13 +72,23 @@ def config_changes(base):
 
 def check_config(actual, base):
     """Reject preparation commands or environment/user/workdir drift in the committed runtime default."""
-    require(all(actual.get(name) == base.get(name) for name in CONFIG_FIELDS), "Committed runtime config differs from base")
+    require(all(config_field(actual, name) == config_field(base, name) for name in CONFIG_FIELDS),
+            "Committed runtime config differs from base")
+
+
+def config_field(config, name):
+    """Normalize only omitted Docker default User/WorkingDir strings, rejecting explicit non-string values."""
+    if name in ("User", "WorkingDir"):
+        value = config.get(name, "")
+        require(isinstance(value, str), "Docker " + name + " must be a string when present")
+        return value
+    return config.get(name)
 
 
 def check_preparation(value, base):
     """Require actual declared resource/isolation limits before package work starts."""
     config, limits = value["Config"], value["HostConfig"]
-    require(all(config.get(name) == base.get(name) for name in ("Env", "User", "WorkingDir"))
+    require(all(config_field(config, name) == config_field(base, name) for name in ("Env", "User", "WorkingDir"))
             and config["Entrypoint"] == ["/bin/bash"] and config["Cmd"] == ["/task-native-tooling/prepare.sh"],
             "Preparation unexpectedly changes base environment/user/workdir or recipe")
     require(not limits.get("Binds") and not limits.get("Mounts") and not limits.get("Privileged")

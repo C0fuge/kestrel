@@ -125,6 +125,40 @@ class NativeToolingImageTest(unittest.TestCase):
         self.assertIn('CMD ["mvn"]', changes)
         self.assertIn('ENTRYPOINT ["/usr/local/bin/mvn-entrypoint.sh"]', changes)
 
+    def test_omitted_default_strings_match_empty_container_fields_without_coercing_other_values(self):
+        """Actual Docker image omission and container empty strings agree only for User and WorkingDir."""
+        image = self.base()["Config"]
+        image.pop("User")
+        image.pop("WorkingDir")
+        actual = {**image, "User": "", "WorkingDir": ""}
+        preparation = {"Config": {**actual, "Entrypoint": ["/bin/bash"], "Cmd": ["/task-native-tooling/prepare.sh"]},
+                       "HostConfig": {"Memory": 2 * 1024**3, "MemorySwap": 2 * 1024**3,
+                                      "NanoCpus": 2_000_000_000, "PidsLimit": 256}}
+        TOOL.check_config(actual, image)
+        TOOL.check_config(image, actual)
+        TOOL.check_preparation(preparation, image)
+        for field in ("User", "WorkingDir"):
+            for value in (None, False, 0, [], {}, "nonempty-drift"):
+                with self.subTest(field=field, value=value):
+                    mutated = {**actual, field: value}
+                    with self.assertRaises(ValueError):
+                        TOOL.check_config(mutated, image)
+                    with self.assertRaises(ValueError):
+                        TOOL.check_config(image, mutated)
+                    with self.assertRaises(ValueError):
+                        TOOL.check_preparation({**preparation, "Config": {**preparation["Config"], field: value}}, image)
+                    with self.assertRaises(ValueError):
+                        TOOL.check_preparation(preparation, {**image, field: value})
+                    if not isinstance(value, str):
+                        with self.assertRaises(ValueError):
+                            TOOL.check_config(mutated, mutated)
+        for field in ("Env", "Entrypoint", "Cmd"):
+            for value in (None, "malformed-string", list(reversed(image["Env"])) if field == "Env" else ["changed"]):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    TOOL.check_config({**actual, field: value}, image)
+        with self.assertRaises(ValueError):
+            TOOL.check_preparation({**preparation, "Config": {**preparation["Config"], "Env": list(reversed(image["Env"]))}}, image)
+
     def test_package_plan_and_runtime_tool_mutations_cannot_pass(self):
         """APT exit zero cannot excuse an old upgrade/removal, runtime mutation or absent preparation tool."""
         for mutation in (None, "upgrade", "remove", "unplanned", "plan-upgrade", "plan-remove", "jdk", "links", "libc", "elf", "tool", "java", "limit", "oom"):
