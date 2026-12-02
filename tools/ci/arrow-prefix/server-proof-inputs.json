@@ -8,7 +8,7 @@
     "reviewed-server-runtime.json": "abc3161f00df21d750a93ba16ec068ba4272b43915a49d329b7d3970871f06ab",
     "reviewed-consumer.json": "992cc9d137d7da28bd24fc366ecfc58fcc84af9ed542aed726213be7051c7cc8"
   },
-  "fixture_sha256": "090942047084c5135eee44b731be2f7db522e6c96cce82e2849f75a29665daeb",
+  "fixture_sha256": "7b31695b168761c3a3ddd4790acd7e8a5d407aa3c0894d4b3749235884db6675",
   "roles": [
     "control",
     "patched"
@@ -46,5 +46,9 @@
     "consumer_artifact": 15578122547,
     "consumer_archive_sha256": "89d1626da4d4c42ef1129c04d4f49d65ef34662181b318677b5f029f3a840726",
     "note": "Full prior source archives remain immutable in prior raw; this artifact retains selected exact bytes, all original SDK seal lines and source/GitHub/archive receipts without nesting old archives again."
+  },
+  "client_helpers": {
+    "PrefixPairedLoad.java": "e2307166b0695470200fcc98f32755eb583c71c17c22645dda440541e41327cf",
+    "PrefixProcessMetrics.java": "c0d0b93c097dd2c292c4d9d93ff72c62655525bac4abd7e2fc89377a1a96fff4"
   }
 }

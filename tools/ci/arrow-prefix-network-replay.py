@@ -324,6 +324,7 @@ class ReplayProof(CONSUMER.ConsumerProof):
         policy = read_json(self.output, "input/server-proof-inputs.json")
         if BASE.digest(self.output / "input/PrefixPackagedClient.java") != policy["fixture_sha256"]:
             raise ValueError("Corrected external fixture differs from its pinned source")
+        SERVER.retain_client_helpers(self.output / "input", policy)
         extract_prior(archive, self.prior, self.output / "input/prior-members.json")
         review = read_json(self.output, "input/replay-package-review.json")
         reviewed, original, graphs, packages, classes, equivalent, tests, provenance = validate_prior(self.prior, review)

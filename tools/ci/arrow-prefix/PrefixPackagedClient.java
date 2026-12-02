@@ -106,8 +106,13 @@ public final class PrefixPackagedClient {
             PrefixPackagedClient fixture = new PrefixPackagedClient(output);
             if ("generate".equals(plan.path("mode").asText("run"))) {
                 fixture.generate(plan);
+            } else if ("generate-screen".equals(plan.path("mode").asText())) {
+                PrefixPairedLoad.generate(plan, output);
+                save(output.resolve("driver-provider.json"), provider(org.duckdb.DuckDBDriver.class));
+                save(output.resolve("native-generation.json"), nativeMappings(ProcessHandle.current().pid(),
+                        output.resolve("generator-maps.log"), plan.get("expected_native_sha256")));
             } else {
-                require("run".equals(plan.path("mode").asText("run")), "Unknown fixture mode");
+                require(Set.of("run", "screen").contains(plan.path("mode").asText("run")), "Unknown fixture mode");
                 fixture.run(plan);
             }
         } catch (Exception | Error failure) {
@@ -181,6 +186,7 @@ public final class PrefixPackagedClient {
         require(Set.of("control", "patched").contains(role), "Unknown role");
         require(plan.path("zero_copy").isBoolean(), "Missing boolean write mode");
         boolean zeroCopy = plan.get("zero_copy").asBoolean();
+        boolean screen = "screen".equals(plan.path("mode").asText());
         Path data = regular(Path.of(string(plan, "data_dir")).resolve("data-manifest.json")).getParent();
         String dataHash = verifyData(data, string(plan, "data_manifest_sha256"));
         Path serverJar = regular(Path.of(string(plan, "server_jar")));
@@ -209,12 +215,19 @@ public final class PrefixPackagedClient {
             require(Path.of(string(plan, "server_class_log")).toAbsolutePath().normalize().equals(classLog),
                     "Server class-load log escapes this launch");
         }
-        List<String> command = serverCommand(classpath, data, port, hazelcastPort, zeroCopy, classLog);
+        List<String> command = new ArrayList<>(serverCommand(classpath, data, port, hazelcastPort, zeroCopy, classLog));
+        if (screen) {
+            command.addAll(1, List.of("-XX:NativeMemoryTracking=summary", "-XX:FlightRecorderOptions=stackdepth=128",
+                    "-XX:StartFlightRecording=name=screen,filename=" + output.resolve("server.jfr")
+                    + ",settings=profile,dumponexit=true"));
+        }
         save(output.resolve("server-argv.json"), command);
         Process server = null;
         Throwable failed = null;
         Map<String, Object> process = new LinkedHashMap<>();
         Map<String, Object> nativeState = null;
+        Map<String, Object> screenResult = null;
+        Thread shutdownHook = null;
         long after = -1;
         long startedNs = System.nanoTime();
         try {
@@ -232,13 +245,43 @@ public final class PrefixPackagedClient {
                     "argv", command, "server_classpath_entries", classpath,
                     "server_jar_sha256", digest(serverJar), "requested_termination", false, "forced", false));
             save(output.resolve("server-process-start.json"), process);
+            if (screen) {
+                Process owned = server;
+                shutdownHook = new Thread(() -> {
+                    try {
+                        if (owned.isAlive()) {
+                            save(output.resolve("interrupted-server-process.json"), stop(owned, serverLog));
+                        }
+                    } catch (Exception failure) {
+                        try {
+                            save(output.resolve("interrupted-server-cleanup-failure.json"), failure(failure));
+                        } catch (Exception suppressed) {
+                            failure.addSuppressed(suppressed);
+                        }
+                    }
+                }, "owned-screen-server-shutdown");
+                Runtime.getRuntime().addShutdownHook(shutdownHook);
+            }
             waitStarted(server, serverLog);
             process.put("startup_ms", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs));
             allocator = new RootAllocator(512L << 20);
             client = FlightClient.builder(allocator, Location.forGrpcInsecure("127.0.0.1", port)).build();
             sql = new FlightSqlClient(client);
+            if (screen) {
+                save(output.resolve("first-query.json"), PrefixPairedLoad.firstQuery(sql, complete));
+            }
             runCases();
             require(cases.stream().map(row -> row.get("name")).toList().equals(CASES), "Case inventory differs");
+            if (screen) {
+                Map<String, Object> beforeNative = nativeMappings(server.pid(), output.resolve("server-maps-before-warmup.log"),
+                        plan.get("expected_native_sha256"));
+                save(output.resolve("before-warmup-identity.json"), map("ok", true, "pid", server.pid(),
+                        "server_start", process.get("start_instant"), "server_jar_sha256", digest(serverJar),
+                        "server_providers", beforeWarmupProviders(classLog, serverJar), "native", beforeNative,
+                        "extra_mapped_files", visibleNativeMappings(output.resolve("server-maps-before-warmup.log")),
+                        "verified_before_warmup", true, "nano_time", System.nanoTime()));
+                screenResult = PrefixPairedLoad.run(sql, complete, server, allocator, output, data, plan.path("screen"));
+            }
             verifyData(data, dataHash);
         } catch (Exception | Error failure) {
             failed = failure;
@@ -277,6 +320,10 @@ public final class PrefixPackagedClient {
                     nativeState = nativeMappings(server.pid(), output.resolve("server-maps-before-stop.log"),
                             plan.get("expected_native_sha256"));
                     save(output.resolve("native-before-stop.json"), nativeState);
+                    if (screen) {
+                        save(output.resolve("extra-native-before-stop.json"),
+                                visibleNativeMappings(output.resolve("server-maps-before-stop.log")));
+                    }
                 } catch (Exception | Error failure) {
                     failed = retain(failed, failure);
                 }
@@ -292,21 +339,95 @@ public final class PrefixPackagedClient {
                     failed = retain(failed, failure);
                 }
             }
+            if (shutdownHook != null) {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(shutdownHook);
+                } catch (IllegalStateException shuttingDown) {
+                    // The already registered hook keeps ownership during JVM shutdown.
+                }
+            }
             try {
                 save(output.resolve("summary.json"), map("ok", failed == null, "role", role, "zero_copy", zeroCopy,
                         "case_count", cases.size(), "expected_case_count", CASES.size(), "cases", cases,
                         "allocator_after", after, "client_allocator_after", after, "network_transport_tested",
                         client != null && !cases.isEmpty(),
-                        "isolated_package_tested", failed == null, "benchmark_run", false, "server_integrated", false,
+                        "isolated_package_tested", failed == null, "benchmark_run", screen, "screen", screenResult,
+                        "server_integrated", false,
                         "distribution_ready", false, "data_manifest_sha256", dataHash,
                         "client_providers", clientProviders, "server_process", process, "native", nativeState,
                         "server_allocator_zero_instrumented", false,
-                        "scope", "Separate unchanged client and exact shaded server JVM; local one-node correctness only"));
+                        "scope", screen ? "Separate client and exact shaded server bounded screening; no production QPS or adoption"
+                                : "Separate unchanged client and exact shaded server JVM; local one-node correctness only"));
             } catch (Exception | Error failure) {
                 failed = retain(failed, failure);
             }
         }
         rethrow(failed);
+    }
+
+    /**
+     * Binds actual critical child class-load records before any screening warmup.
+     * @param log actual child class-load log
+     * @param serverJar selected immutable package
+     * @return source and class identities
+     * @throws Exception on absent, duplicate or wrong class providers
+     */
+    private static Map<String, Object> beforeWarmupProviders(Path log, Path serverJar) throws Exception {
+        List<String> lines = Files.readAllLines(log);
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (String name : List.of("org.apache.arrow.flight.ArrowMessage", "com.google.protobuf.CodedOutputStream",
+                "org.apache.arrow.flight.grpc.AddWritableBuffer", "io.grpc.internal.MessageFramer",
+                "io.grpc.netty.NettyWritableBuffer", "io.netty.buffer.ByteBuf", "org.duckdb.DuckDBDriver", MAIN,
+                "pro.surpin.data.arrowflight.server.adapters.FlightSqlProducer",
+                "pro.surpin.data.arrowflight.server.adapters.DuckDbAdapter")) {
+            String marker = " " + name + " source: ";
+            List<String> matches = lines.stream().filter(line -> line.contains(marker)).toList();
+            require(matches.size() == 1, "Missing or duplicate pre-warmup class-load record: " + name);
+            String uri = matches.get(0).substring(matches.get(0).indexOf(marker) + marker.length()).strip();
+            Path actual = regular(Path.of(java.net.URI.create(uri)));
+            require(actual.equals(serverJar), "Pre-warmup class loaded from a different package: " + name);
+            result.put(name, map("source_jar", actual.toString(), "jar_sha256", digest(actual),
+                    "class_sha256", jarClass(actual, name.replace('.', '/') + ".class")));
+        }
+        return result;
+    }
+
+    /**
+     * Describes all visible native mappings without inventing hashes for deleted files.
+     * @param maps exact owned child mapping observation
+     * @return visible ELF identities and explicit unavailable states
+     * @throws Exception on map evidence failure
+     */
+    private static List<Map<String, Object>> visibleNativeMappings(Path maps) throws Exception {
+        Set<String> names = new java.util.TreeSet<>();
+        for (String line : Files.readAllLines(maps)) {
+            String[] parts = line.split("\\s+", 6);
+            if (parts.length == 6 && parts[5].startsWith("/")) {
+                names.add(parts[5]);
+            }
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String name : names) {
+            if (name.endsWith(" (deleted)")) {
+                result.add(map("path", name, "status", "unavailable", "reason", "mapping file was unlinked"));
+                continue;
+            }
+            try {
+                Path file = Path.of(name).toRealPath();
+                if (!Files.isRegularFile(file)) {
+                    continue;
+                }
+                try (InputStream input = Files.newInputStream(file)) {
+                    if (!Arrays.equals(input.readNBytes(4), new byte[] {0x7f, 'E', 'L', 'F'})) {
+                        continue;
+                    }
+                }
+                result.add(map("path", name, "status", "mapped", "sha256", digest(file), "bytes", Files.size(file)));
+            } catch (Exception failure) {
+                result.add(map("path", name, "status", "unavailable", "reason", failure.toString()));
+            }
+        }
+        return result;
     }
 
     /**

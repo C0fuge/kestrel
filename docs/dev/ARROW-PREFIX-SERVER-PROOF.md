@@ -149,3 +149,25 @@ same provider, native, data, allocator and owned-process checks. New raw retains
 exact upstream archive/member identities and all new observations without nesting
 the earlier large archive. Network success and any subsequent performance work
 remain subject to independent review.
+
+The [retained-package network replay](https://github.com/C0fuge/kestrel/actions/runs/46841885013)
+passed all four launches and forty live cases. Independent audit verified 339
+sealed files, all 572 consumed prior members, all eight current input hashes and
+524,292 individually checked Parquet rows. Each launch directly retained the empty
+Utf8 dictionary with zero values, the populated domain, prepared answers, a
+1,024-row cancellation prefix followed by answer 91, and INVALID_ARGUMENT followed
+by answer 93. All forty canonical case observations agree across roles and modes.
+Each launch passed the two-positive/ten-negative live-oracle regression.
+
+Actual class-load logs bind ten server and two original-client providers per
+launch. Stock JNI and the eight named readable ELF roles agree; raw maps additionally
+retain an unlinked temporary Netty epoll library whose actual ELF hash is unavailable.
+Its packaged native resource bytes remain fixed. This is not a claim of complete
+loaded-native ELF coverage. All four requested child exits were 143 with completed
+shutdown hooks and no forced exit or allocator-leak evidence. Client allocator
+counts were zero; controller exit zero, no OOM and exact removal were verified.
+The sixteen focused methods remain results of the prior package run.
+
+This establishes the reviewed isolated package/network correctness prerequisite
+for one bounded paired screen. It does not establish a performance benefit,
+production throughput, main integration or distribution readiness.

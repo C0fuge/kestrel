@@ -531,11 +531,29 @@ def recover_consumer(output):
         raise ValueError("Supplemental model capture failed; original and sidecar seals retained") from failure
 
 
+def guest_resources(value=None, affinity=None):
+    """Keep the old correctness limits or accept only the fixed four-CPU screening contract."""
+    default = {"memory": 6 * 1024**3, "swap": 6 * 1024**3, "nano_cpus": 2000000000, "pids": 256}
+    if value is None:
+        return default, ["--memory=6g", "--memory-swap=6g", "--cpus=2", "--pids-limit=256"]
+    expected = {"memory": 8 * 1024**3, "swap": 8 * 1024**3, "nano_cpus": 4000000000, "pids": 256}
+    if (not isinstance(value, dict) or set(value) != {*expected, "cpu_set"}
+            or any(type(value.get(key)) is not int or value[key] != wanted for key, wanted in expected.items())
+            or not isinstance(value.get("cpu_set"), str) or not re.fullmatch(r"[0-9]+(?:,[0-9]+){3}", value["cpu_set"])):
+        raise ValueError("Only the fixed screening resource contract is allowed")
+    cpus = [int(item) for item in value["cpu_set"].split(",")]
+    allowed = set(os.sched_getaffinity(0) if affinity is None else affinity)
+    if cpus != sorted(set(cpus)) or len(cpus) != 4 or not set(cpus) <= allowed or ",".join(map(str, cpus)) != value["cpu_set"]:
+        raise ValueError("Screening needs four distinct allowed CPUs in a stable order")
+    return expected, ["--memory=8g", "--memory-swap=8g", "--cpus=4", "--cpuset-cpus=" + value["cpu_set"], "--pids-limit=256"]
+
+
 class ConsumerProof(BASE.Proof):
     """Reuse exact owned cleanup and sealing while resolving no server application binaries."""
 
-    def start_guest(self, source):
-        """Start one immutable-image guest with read-only source and SDK inputs."""
+    def start_guest(self, source, resources=None):
+        """Start one immutable-image guest with exact bounded resources and read-only source inputs."""
+        expected_limits, resource_arguments = guest_resources(resources)
         self.run("pull", ["docker", "pull", self.pins["image"]], timeout=180)
         _, raw = self.run("image", ["docker", "image", "inspect", "--format",
             '{"id":{{json .Id}},"digests":{{json .RepoDigests}}}', self.pins["image"]])
@@ -547,8 +565,7 @@ class ConsumerProof(BASE.Proof):
         BASE.save(self.output / "image.json", {"requested": self.pins["image"], **image})
         self.snapshot("before")
         _, identity = self.run("create", ["docker", "create", "--name", self.name, "--hostname", "proof-node",
-            "--label", "prefix.proof=" + self.nonce, "--memory=6g", "--memory-swap=6g", "--cpus=2",
-            "--pids-limit=256", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+            "--label", "prefix.proof=" + self.nonce, *resource_arguments, "--cap-drop=ALL", "--security-opt=no-new-privileges",
             "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", "MAVEN_CONFIG=/m2",
             "-e", "JAVA_TOOL_OPTIONS=-Xmx2g -Duser.home=/tmp",
             "-v", str(self.output) + ":/proof", "-v", str(self.output / "input") + ":/proof/input:ro",
@@ -563,9 +580,15 @@ class ConsumerProof(BASE.Proof):
             '{"memory":{{.HostConfig.Memory}},"swap":{{.HostConfig.MemorySwap}},'
             '"nano_cpus":{{.HostConfig.NanoCpus}},"pids":{{.HostConfig.PidsLimit}}}', self.container])
         limits = json.loads(raw)
-        if limits != {"memory": 6 * 1024**3, "swap": 6 * 1024**3, "nano_cpus": 2000000000, "pids": 256}:
+        if limits != expected_limits:
             raise ValueError("Actual owned limits differ")
         BASE.save(self.output / "limits.json", limits)
+        if resources is not None:
+            _, actual_set = self.run("actual-cpu-set", ["docker", "inspect", "--format", "{{json .HostConfig.CpusetCpus}}", self.container])
+            if json.loads(actual_set) != resources["cpu_set"]:
+                raise ValueError("Actual owned CPU affinity differs")
+            BASE.save(self.output / "cpu-affinity.json", {"requested": resources["cpu_set"], "actual": json.loads(actual_set),
+                      "allowed_host_cpus": sorted(os.sched_getaffinity(0))})
         self.snapshot("guest-before")
         self.guest("java-version", ["java", "-version"])
         if self.pins["java_runtime"] not in self.last_stderr:

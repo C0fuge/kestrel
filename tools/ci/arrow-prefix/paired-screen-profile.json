@@ -1,0 +1,48 @@
+{
+  "scope": "One descriptive paired packaged-server screening; no production QPS, significance or adoption",
+  "approved_for_one_fixed_screen": true,
+  "independent_network_audit_sha256": "b7849aa6bad80f8110e59213b022fb6d3243e4d9e3fc3e58456927e9d47f4ea4",
+  "network_proof": {
+    "run": 46841885013,
+    "artifact": 15585595374,
+    "attempt": 1,
+    "sha": "00b737cdffd135087c26585a2b535a6e5040a24f",
+    "bytes": 4496386,
+    "sha256": "1e3018ea44aa14ad2fc11584e422104eaeb75f289d48d4c75f77b12e7ea40dec"
+  },
+  "rounds": [
+    [
+      "A",
+      "B"
+    ],
+    [
+      "B",
+      "A"
+    ]
+  ],
+  "clients": [
+    1,
+    8,
+    32
+  ],
+  "warmup_seconds": 20,
+  "seconds": 15,
+  "heavy_every": 4,
+  "zero_copy": true,
+  "server_threads": 1,
+  "resource_profile": "balanced",
+  "result_mode": "complete",
+  "client_mode": "prepared",
+  "cpu_count": 4,
+  "memory_bytes": 8589934592,
+  "swap_bytes": 8589934592,
+  "pids": 256,
+  "sample_interval_ms": 1000,
+  "client_sources": {
+    "PrefixPackagedClient.java": "7b31695b168761c3a3ddd4790acd7e8a5d407aa3c0894d4b3749235884db6675",
+    "PrefixPairedLoad.java": "e2307166b0695470200fcc98f32755eb583c71c17c22645dda440541e41327cf",
+    "PrefixProcessMetrics.java": "c0d0b93c097dd2c292c4d9d93ff72c62655525bac4abd7e2fc89377a1a96fff4"
+  },
+  "adoption_allowed": false,
+  "distribution_ready": false
+}

@@ -487,15 +487,35 @@ def verify_test_reports(folder):
     return result
 
 
-def verify_client(summary, requested, cases):
+def retain_client_helpers(destination, policy):
+    """Keep the two exact client helper sources needed even by the unchanged correctness mode."""
+    expected = {"PrefixPairedLoad.java", "PrefixProcessMetrics.java"}
+    helpers = policy.get("client_helpers", {})
+    if not isinstance(helpers, dict) or set(helpers) != expected:
+        raise ValueError("Pinned external client helper sources are incomplete")
+    for name, digest in helpers.items():
+        source = INPUTS / name
+        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or source.is_symlink() or BASE.digest(source) != digest):
+            raise ValueError("Pinned external client helper source differs")
+        target = destination / name
+        if target.exists() or target.is_symlink():
+            raise ValueError("External client helper destination is not exclusive")
+        shutil.copyfile(source, target)
+    return sorted(expected)
+
+
+def verify_client(summary, requested, cases, benchmark=False):
     """Refuse missing client cases, substituted SDKs or forced/unrequested server exits."""
+    if type(benchmark) is not bool:
+        raise ValueError("Explicit benchmark scope must be boolean")
     rows = summary.get("cases")
     if (summary.get("ok") is not True or summary.get("role") != requested["role"]
             or summary.get("zero_copy") is not requested["zero_copy"]
             or summary.get("network_transport_tested") is not True
             or summary.get("isolated_package_tested") is not True
             or summary.get("server_integrated") is not False or summary.get("distribution_ready") is not False
-            or summary.get("benchmark_run") is not False
+            or summary.get("benchmark_run") is not benchmark
             or summary.get("case_count") != len(cases) or summary.get("expected_case_count") != len(cases)
             or summary.get("client_allocator_after") != 0
             or not isinstance(rows, list) or [row.get("name") for row in rows] != cases
@@ -710,6 +730,7 @@ class ServerProof(CONSUMER.ConsumerProof):
             shutil.copyfile(INPUTS / name, self.output / "input" / name)
         if BASE.digest(self.output / "input/PrefixPackagedClient.java") != policy["fixture_sha256"]:
             raise ValueError("External client fixture source differs")
+        retain_client_helpers(self.output / "input", policy)
         reviewed = json.loads((self.output / "input/reviewed-consumer.json").read_text())
         if (reviewed.get("consumer_model_ready") is not True or reviewed.get("source_run") != 46827609340
                 or reviewed.get("server_source") != CONSUMER.SERVER):
@@ -801,13 +822,14 @@ class ServerProof(CONSUMER.ConsumerProof):
         guest_root = "/proof" if evidence == self.output else "/prior"
         cp_jars = [evidence / row["file"] for _, row in CONSUMER.ordered_items(original)]
         cp = ":".join(guest_root + "/" + str(path.relative_to(evidence)) for path in cp_jars)
-        self.guest("compile-external-client", ["javac", "-proc:none", "--release", "21", "-classpath", cp,
-                   "-d", "/proof/client-classes", "/proof/input/PrefixPackagedClient.java"])
+        self.guest("compile-external-client", ["javac", "--add-modules=jdk.attach", "-proc:none", "--release", "21", "-classpath", cp,
+                   "-d", "/proof/client-classes", *["/proof/input/" + name for name in (
+                       "PrefixPackagedClient.java", "PrefixPairedLoad.java", "PrefixProcessMetrics.java")]])
         generated = self.output / "client-classes"
         compiled = {str(path.relative_to(generated)) for path in generated.rglob("*.class")}
         if not compiled or any(CONSUMER.jar_inventory(path) & compiled for path in cp_jars):
             raise ValueError("External client shadows a selected dependency class")
-        java = ["java", "-ea", "--add-opens=java.base/java.nio=ALL-UNNAMED",
+        java = ["java", "--add-modules=jdk.attach", "-ea", "--add-opens=java.base/java.nio=ALL-UNNAMED",
                 "-classpath", "/proof/client-classes:" + cp, "org.apache.arrow.flight.PrefixPackagedClient"]
         data = evidence / "data"
         if not reuse_data:
