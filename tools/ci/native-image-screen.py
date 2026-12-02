@@ -86,8 +86,12 @@ def verify_correctness(root, prepared, native, controls, projection, output):
     shutil.copytree(root / "common", projection / "common", copy_function=os.link)
     for variant in native["VARIANTS"]:
         shutil.copytree(root / variant, projection / variant, copy_function=os.link,
-                        ignore=lambda folder, names: ["verified.json"] if Path(folder).name == "smoke" else [])
+                        ignore=lambda folder, names: ["verified.json", "upstream-verified.json"]
+                        if Path(folder) == root / variant / "smoke" else [])
         native["BUILD"]["verify_smoke"](projection / variant)
+        for verdict in ("verified.json", "upstream-verified.json"):
+            require(read(projection / variant / "smoke" / verdict) == read(root / variant / "smoke" / verdict),
+                    "Regenerated correctness verdict differs: " + variant + "/" + verdict)
         actual = native["verify_runtime"](projection / variant, prepared / "preparation", variant)
         require(actual == result["runtimes"][variant] and actual["runtime_roles"]["libstdcxx"]["sha256"] == RUNTIME_SHA,
                 "Guest correctness runtime does not match the prepared screening image")

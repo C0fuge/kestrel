@@ -24,6 +24,76 @@ IMAGE_ID = "sha256:" + "a" * 64
 class PreparedScreenTest(unittest.TestCase):
     """Keep old execution unchanged and reject unverified prepared timing paths."""
 
+    def test_correctness_projection_recreates_only_generated_verdicts_and_rejects_changed_outcomes(self):
+        """Real exclusive writes must succeed without touching original verdicts or losing raw observations."""
+        for mismatch in (None, "verified.json", "upstream-verified.json"):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as directory:
+                base = Path(directory)
+                original, output, projection = base / "original", base / "output", base / "replay"
+                (original / "common").mkdir(parents=True)
+                output.mkdir()
+                (original / "common/fixture.parquet").write_bytes(b"corpus")
+                variants = ("gcc", "stock", "clang")
+                runtime = {"runtime_roles": {"libstdcxx": {"sha256": BRIDGE.RUNTIME_SHA}}}
+                result = {"ok": True, "mode": "same-prepared-image-native-correctness", "image_id": IMAGE_ID,
+                          "image_archive_sha256": "a" * 64, "variants": list(variants), "engine_rebuilt": False,
+                          "image_rebuilt": False, "benchmark_run": False, "runtimes": dict.fromkeys(variants, runtime),
+                          "corpus_sha256": hashlib.sha256(b"corpus").hexdigest()}
+                (original / "result.json").write_text(json.dumps(result))
+                (original / "input-contract-verified.json").write_text(json.dumps({"ok": True, "engine_rebuilt": False,
+                     "source_archive_sha256": "source", "binaries": {}, "manifests": {"SHA256SUMS": 182, "RAW-SHA256SUMS": 180}}))
+                verdicts = {"verified.json": {"ok": True, "smoke_slots": ["all-existing-slots"]},
+                            "upstream-verified.json": {"ok": True, "tests": ["all-existing-upstream-tests"]}}
+                for variant in variants:
+                    smoke = original / variant / "smoke"
+                    smoke.mkdir(parents=True)
+                    for name, value in verdicts.items():
+                        (smoke / name).write_text(json.dumps(value))
+                        (smoke / name).chmod(0o444)
+                    nested = original / variant / "unrelated/smoke"
+                    nested.mkdir(parents=True)
+                    for name in verdicts:
+                        (nested / name).write_text("unrelated original")
+                    (smoke / "raw-observation.json").write_text('{"original":"raw"}')
+                    (original / variant / "cleanup-complete.json").write_text(json.dumps(
+                        {"stopped": True, "removed": True, "exit_code": 0, "oom_killed": False}))
+                before = {str(path.relative_to(original)): path.read_bytes() for path in original.rglob("*") if path.is_file()}
+                calls = []
+
+                def verify(folder):
+                    calls.append(folder.name)
+                    self.assertEqual('{"original":"raw"}', (folder / "smoke/raw-observation.json").read_text())
+                    for name in verdicts:
+                        self.assertEqual("unrelated original", (folder / "unrelated/smoke" / name).read_text())
+                    for name, value in verdicts.items():
+                        generated = {**value, "changed": True} if name == mismatch else value
+                        with (folder / "smoke" / name).open("x") as stream:
+                            json.dump(generated, stream)
+
+                def save(path, value):
+                    with path.open("x") as stream:
+                        json.dump(value, stream)
+
+                entries = {"class" + str(index): "hash" for index in range(91)}
+                native = {"verify_final_manifest": mock.Mock(), "IMAGE_ID": IMAGE_ID, "IMAGE_TAR_SHA": "a" * 64,
+                          "VARIANTS": variants, "CONTROL_FILES": (), "verify_runtime": mock.Mock(return_value=runtime),
+                          "BUILD": {"verify_smoke": verify, "digest": lambda path: hashlib.sha256(path.read_bytes()).hexdigest(), "save": save},
+                          "SMOKE": {"SOURCE_SHA": "source", "BINARIES": {}, "jar_inventory": mock.Mock(return_value={
+                              "classes": {"entries": dict.fromkeys(variants, entries)}})}}
+                if mismatch:
+                    with self.assertRaisesRegex(ValueError, "Regenerated correctness verdict differs"):
+                        BRIDGE.verify_correctness(original, base / "prepared", native, base / "controls", projection, output)
+                    self.assertFalse((output / "correctness-gate.json").exists())
+                else:
+                    BRIDGE.verify_correctness(original, base / "prepared", native, base / "controls", projection, output)
+                    self.assertEqual(list(variants), calls)
+                    self.assertTrue((output / "correctness-gate.json").is_file())
+                    for name in verdicts:
+                        self.assertNotEqual((original / "gcc/smoke" / name).stat().st_ino,
+                                            (projection / "gcc/smoke" / name).stat().st_ino)
+                after = {str(path.relative_to(original)): path.read_bytes() for path in original.rglob("*") if path.is_file()}
+                self.assertEqual(before, after)
+
     def test_prepared_cli_fails_closed_before_commands_when_context_is_missing(self):
         cases = ({}, {"prepared_executor": mock.Mock()},
                  {"prepared_executor": mock.Mock(), "expected_native_runtime": "b" * 64},
