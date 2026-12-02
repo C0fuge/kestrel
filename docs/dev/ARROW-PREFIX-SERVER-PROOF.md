@@ -1,0 +1,90 @@
+# Arrow prefix actual packaged server proof
+
+This manual hosted gate builds two isolated server packages and checks real
+loopback Flight SQL with a separate unchanged client JVM. It performs no benchmark,
+SDK compilation, native engine build, image rebuild, deployment or release adoption.
+The production source and POMs remain unchanged.
+
+The source baseline is fcb8fd28b8a8e532371246fe3adaa19f29a93363. Published original,
+byte-identical control and patched SDK artifacts already passed the separate
+artifact and consumer graph proofs. This gate therefore builds control and patched
+only, with the reviewed literal consumer POMs and distinct task-local experimental
+GAVs. The same published-original 115-JAR external graph supplies the client in
+every run. The old complete SDK and consumer archives remain retained separately;
+this artifact records their exact GitHub/run/archive/seal identities and selected
+input bytes without repeatedly nesting the old large archives.
+
+The full tracked source archive is retained and expanded into two task-owned build
+copies. Only each copy's local flight-server POM receives the reviewed SDK
+substitution and original-core exclusions. Its relative parent resolves to its own
+actual copied reactor. Global arrow.version and every Java/resource/other POM input
+remain unchanged. No source directory, build cache or GAV outside this task is used.
+
+Both ordinary reactor package builds keep test compilation and required test-JAR
+attachments while skipping test execution. They use the unchanged packaging plugins
+and do not select a native/platform-pruning profile. Runtime coordinates/JAR hashes
+must match the reviewed external graph; provided dependencies are collected anew
+and their actual target/libs coordinates, filenames and whole bytes must match
+between roles. Compiled application class bytes must also match.
+
+The actual shaded JARs are compared entry-by-entry. Only ArrowMessage's outer class,
+the exact SDK proof provenance and the actual generated server Maven POM may differ.
+Generated comment differences in three explicitly named server/SPI/LZ4 Maven
+pom.properties files are accepted only when their complete literal GAV fields match
+the corresponding unchanged reactor coordinates. Every other packaged class,
+platform, native, service and resource byte must agree. Each ordinary non-module-info
+core SDK class and ordinary SDK resource must additionally match its selected input
+JAR, preventing a common wrong change in both packages. Exact module-info.class
+descriptors are explicitly excluded from SDK identity containment in a merged
+classpath JAR. SDK service-provider lines must remain in merged service files.
+Original selected SDK JARs preserve their manifest and legal material in full;
+ordinary manifest/legal aggregation by unchanged Maven plugins is compared between
+the actual server packages.
+
+One narrow patched regression run requires the exact sixteen named methods in
+CompleteAnswerIntegrationTest, DuckDbDictionaryStreamTest and
+PreparedStatementSchemaTest. XML test counts alone are insufficient. Surefire writes
+XML, text and dumps directly into retained raw. An explicit link is permitted only
+from the empty nonce-owned disposable build target to the exact guest raw report
+directory; no raw or source input is linked. A nonempty or unknown target is refused.
+This preserves partial reports on normal failure or interruption without a rerun.
+
+One external client fixture generates a small deterministic Parquet dataset once,
+then launches each real package with zero-copy writes false and true: four server
+JVMs in total. The server classpath contains only its selected shaded JAR and sorted
+provided libraries. It contains no target/classes, server-runtime.classpath, test,
+fixture or probe classes. The client classpath contains only the unique client
+fixture and unchanged published-original external libraries. Fixed named cases
+check literal values/nulls, empty and multi-batch results, delayed reading, prepared
+rebinding/schema, encoded and decoded dictionaries, cancellation/reuse and an error
+followed by reuse. Raw metadata remains retained; no unsupported footer-presence or
+server cancellation-acknowledgement claim is inferred from a client request.
+
+Class-load logs and unique provider inventories bind actual server and client
+classes. Server protobuf/gRPC/Netty/driver bytes must match their reviewed source
+JAR classes, and application provider bytes must match the actual compiled source
+classes. Actual live server PID/start/argv, native mappings and mapped ELF hashes
+are captured before shutdown; the JNI hash must match the unchanged stock resource,
+and mapped runtime roles must agree across all four launches.
+
+The fixture owns each exact child Process and requests bounded graceful SIGTERM.
+An observed server child exit 0 or 143 is accepted only with the request, completed
+shutdown hook, no forced termination and no allocator-leak evidence. An unsolicited
+exit or forced cleanup fails the trial. A numeric server allocator-zero measurement
+is not claimed. This child status is distinct from the owned controller container's
+required exit zero, OOM false, stop/removal and exact post-removal absence.
+
+Java, javac and Maven run only inside the same pinned Java 21 image in a dedicated
+two-CPU, 6-GiB/no-swap, 256-pid container. Source/selected SDK inputs are read-only;
+the separate nonce-owned build workspace is writable and is not uploaded as an
+unbounded cache. Original source, actual packages/dependencies, class/resource
+inventories, models/BOMs/profiles, all commands, test reports, client/server logs,
+cases, native evidence and optional kernel counters are retained and SHA-sealed.
+Reviewed lifecycle, exact nonce/image/ID cleanup, independent cleanup reserve and
+interrupted model-retention sidecar are reused. Credentials are host-download-only.
+
+Even on success, server_integrated remains false for main and distribution_ready
+remains false. The explicit isolated_package_tested and network_transport_tested
+flags describe only this gate. A later fixed control/patched A/B requires independent
+review of these actual package/network artifacts and retains all metrics/raw; no
+performance or adoption step is automatically dispatched here.

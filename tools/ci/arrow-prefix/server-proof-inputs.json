@@ -1,0 +1,50 @@
+{
+  "scope": "isolated actual server package and loopback Flight SQL correctness only",
+  "server_source": "fcb8fd28b8a8e532371246fe3adaa19f29a93363",
+  "consumer_proof_source": "2840a38dc9b1061bac96e19af1bd29bf9f2b1d93",
+  "frozen_inputs": {
+    "consumer-control.pom": "2b405afd8f1149126537658ae652e3c382148cf32016abdd1d798ea69062f050",
+    "consumer-patched.pom": "f5c36cb74fe7185e073ef3b1e5e4028dad6f4cdd4437abced83d00e3c19de1ab",
+    "reviewed-server-runtime.json": "abc3161f00df21d750a93ba16ec068ba4272b43915a49d329b7d3970871f06ab",
+    "reviewed-consumer.json": "992cc9d137d7da28bd24fc366ecfc58fcc84af9ed542aed726213be7051c7cc8"
+  },
+  "fixture_sha256": "6c37857b9020b11e30275e36b7c9b2f0948738b3756ba0bbb84340532bcf6d88",
+  "roles": [
+    "control",
+    "patched"
+  ],
+  "zero_copy_modes": [
+    false,
+    true
+  ],
+  "cases": [
+    "statement-types-and-nulls",
+    "empty-result-schema",
+    "parquet-multibatch-delayed-read",
+    "typed-prepared-rebind",
+    "untyped-prepared-schema",
+    "encoded-enum-null-values",
+    "empty-encoded-enum",
+    "decoded-nested-enum",
+    "active-partial-cancel-and-reuse",
+    "runtime-error-and-reuse"
+  ],
+  "network_launches": 4,
+  "client_reference": "Unchanged published original SDK and reviewed original external115-JAR runtime graph",
+  "package": "arrow-flight-server-1.0.0-shaded.jar plus sorted provided target/libs only",
+  "native_resource": "libduckdb_java.so_linux_amd64",
+  "benchmark_run": false,
+  "sdk_recompiled": false,
+  "server_integrated": false,
+  "distribution_ready": false,
+  "generated_pom_root_and_peer_reviewed": true,
+  "prior_complete_raw_preserved": {
+    "sdk_run": 46822613563,
+    "sdk_artifact": 15576731288,
+    "sdk_archive_sha256": "54d3ea9dddd15728c856efad1b094eb1c7a17b5732088b215b49854a5a2ae045",
+    "consumer_run": 46827609340,
+    "consumer_artifact": 15578122547,
+    "consumer_archive_sha256": "89d1626da4d4c42ef1129c04d4f49d65ef34662181b318677b5f029f3a840726",
+    "note": "Full prior source archives remain immutable in prior raw; this artifact retains selected exact bytes, all original SDK seal lines and source/GitHub/archive receipts without nesting old archives again."
+  }
+}
