@@ -172,7 +172,12 @@ Each already-created trial directory also retains `system-host-before.json` and
 CPU/memory/I/O PSI, root/output filesystem capacity, and selected safe Docker-daemon
 capacity/driver fields. The container wrapper writes `system-container-before.txt`
 and `system-container-after.txt` around Maven, including the same kernel files and
-`/sys/fs/cgroup/{cpu,memory,io}.pressure`. This includes build and preflight attempts.
+`/sys/fs/cgroup/{cpu,memory,io}.pressure`, plus cgroup CPU/affinity, memory, process
+and I/O counters. In particular, `memory.peak` retains the container's high-water
+mark when supported, including the final snapshot after the child exits and before
+the container exits. It includes the container's Maven/JVM/page-cache memory and
+is distinct from sampled `memory.current` or process RSS. This includes build and
+preflight attempts; caller-supplied snapshot paths remain explicit overrides.
 No JVM raw-output file or directory is pre-created by these snapshots; the Java
 100 ms collector remains unchanged.
 

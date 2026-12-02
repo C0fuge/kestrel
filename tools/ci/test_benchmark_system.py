@@ -106,6 +106,29 @@ class BenchmarkSystemTest(unittest.TestCase):
                 self.assertEqual("preserved", sentinel.read_text())
                 self.assertFalse((output / "resources.csv").exists())
 
+    def test_default_cgroup_counters_keep_before_after_values_and_optional_failures(self):
+        """Default counters capture the final high-water value without hiding a failing child's exit."""
+        self.assertIn("/sys/fs/cgroup/memory.peak", SYSTEM.CGROUP_COUNTER_FILES)
+        self.assertNotIn("/sys/fs/cgroup/memory.peak", SYSTEM.wrapped_trial(["true"], paths=[])[2])
+        for code in (0, 7):
+            with self.subTest(exit_code=code), tempfile.TemporaryDirectory() as temp:
+                output = Path(temp)
+                peak, unsupported = output / "memory.peak", output / "unsupported"
+                peak.write_text("32768\n")
+                child = [sys.executable, "-c",
+                         "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('65536\\n'); "
+                         "sys.exit(int(sys.argv[2]))", str(peak), str(code)]
+                with mock.patch.object(SYSTEM, "HOST_SNAPSHOT_FILES", ()), \
+                        mock.patch.object(SYSTEM, "CGROUP_PRESSURE_FILES", ()), \
+                        mock.patch.object(SYSTEM, "CGROUP_COUNTER_FILES", (peak, unsupported)):
+                    result = subprocess.run(SYSTEM.wrapped_trial(child, output), capture_output=True, text=True)
+                self.assertEqual(code, result.returncode)
+                for phase, value in (("before", "32768"), ("after", "65536")):
+                    text = (output / f"system-container-{phase}.txt").read_text()
+                    self.assertIn(f"@@FILE {peak}\n{value}\n", text)
+                    self.assertIn(f"@@STATUS {peak} 0", text)
+                    self.assertIn(f"@@STATUS {unsupported} 1", text)
+
     def test_trial_wrapper_forwards_termination_and_keeps_after_snapshot(self):
         """TERM and INT reach the child without inheriting an asynchronous shell's ignored INT."""
         for sent, expected in ((signal.SIGTERM, 43), (signal.SIGINT, 130)):
