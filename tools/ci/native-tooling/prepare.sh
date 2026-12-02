@@ -14,7 +14,7 @@ snapshot() {
   awk '$3=="ii" {print $1 "\t" $2}' "$proof/$task_phase/packages-raw.tsv" | sort > "$proof/$task_phase/packages.tsv" || return
   find -L "$JAVA_HOME" -type f -print0 | sort -z | xargs -0 sha256sum > "$proof/$task_phase/jdk-files.sha256" || return
   find "$JAVA_HOME" -type l -printf '%p\t%l\n' | sort > "$proof/$task_phase/jdk-links.tsv" || return
-  for task_spec in libc:/lib/x86_64-linux-gnu/libc.so.6 libstdcxx:/usr/lib/x86_64-linux-gnu/libstdc++.so.6 loader:/lib64/ld-linux-x86-64.so.2 libgcc:/lib/x86_64-linux-gnu/libgcc_s.so.1; do
+  for task_spec in libc:/lib/x86_64-linux-gnu/libc.so.6 libstdcxx:/usr/lib/x86_64-linux-gnu/libstdc++.so.6 loader:/lib64/ld-linux-x86-64.so.2 libgcc:/lib/x86_64-linux-gnu/libgcc_s.so.1 libm:/lib/x86_64-linux-gnu/libm.so.6 libdl:/lib/x86_64-linux-gnu/libdl.so.2 libpthread:/lib/x86_64-linux-gnu/libpthread.so.0; do
     task_name=${task_spec%%:*}; task_path=${task_spec#*:}
     task_real=$(readlink -f "$task_path") || return
     printf '%s\t%s\n' "$task_name" "$task_real" >> "$proof/$task_phase/runtime-paths.tsv"

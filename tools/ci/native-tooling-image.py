@@ -150,7 +150,8 @@ def validate_archive(archive, image):
         require(len(names) == len(set(names)), "Duplicate Docker archive members")
         for item in members:
             path = Path(item.name)
-            require(not path.is_absolute() and ".." not in path.parts and not item.issym() and not item.islnk(),
+            require(not path.is_absolute() and ".." not in path.parts and not item.issym() and not item.islnk()
+                    and (item.isfile() or item.isdir()),
                     "Unsafe outer Docker archive member")
         manifest = json.load(source.extractfile("manifest.json"))
         require(len(manifest) == 1, "Docker archive must contain exactly one intended image")

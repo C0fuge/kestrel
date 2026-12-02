@@ -3,7 +3,7 @@ name: Prepare exact native tooling image
 on:
   workflow_dispatch:
   push:
-    branches: [ci/native-tooling-image-20261128]
+    branches: [ci/native-tooling-prep-20261202]
     paths: [.github/workflows/native-tooling-image.yml]
 
 permissions:

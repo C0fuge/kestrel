@@ -20,10 +20,12 @@ required dependencies, with `--no-upgrade` and no unrelated package list.
 Before installation, a retained APT simulation rejects removals and changes to
 installed packages. After installation every prior binary package version must
 remain identical and the added package set must match the plan. Entire JDK file
-bytes/symlink targets and real libc/libstdc++/loader/libgcc ELF bytes must match their
-before snapshots. Actual tool versions, APT transaction/policy logs, complete
-package inventories, before/after cgroup resource frames and runtime manifests survive failures. An install exit zero
-alone cannot produce an image success.
+bytes/symlink targets and all seven native roles (libc, libstdc++, loader, libgcc,
+libm, libdl and libpthread) require complete resolved-path/hash manifests and ELF
+evidence before and after preparation. Their bytes and paths must remain identical.
+Actual tool versions, APT transaction/policy logs, complete package inventories,
+before/after cgroup resource frames and runtime manifests survive failures. An
+install exit zero alone cannot produce an image success.
 
 Package execution lives inside the exact recorded task container. On timeout the
 controller stops that container, escalates to killing it if necessary and verifies
@@ -34,8 +36,8 @@ the preparation recipe cannot become the default runtime command.
 
 The controller exports `native-tooling-image.docker.tar` using `docker image save`.
 This is a **Docker image archive**, not an OCI archive. It verifies the original
-archive SHA/size, safe unique outer paths, one image manifest, exact config bytes
-and every uncompressed layer diff ID. Archive identity, image config/layers and
+archive SHA/size, safe unique regular-file/directory outer paths, one image manifest,
+exact config bytes and every uncompressed layer diff ID. Archive identity, image config/layers and
 full preparation proof are retained together.
 
 A shared 22-minute work allowance clamps setup, package execution, commit and export

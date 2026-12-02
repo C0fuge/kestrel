@@ -40,9 +40,15 @@ class NativeToolingImageTest(unittest.TestCase):
             for name, value in counters.items():
                 (folder / ("cgroup-" + name)).write_text(value + "\n")
             for name in INV["RUNTIME_FILES"]:
-                content = "" if name == "jdk-links.tsv" else "a" * 64 + "  /public/runtime-file\n"
+                if name == "runtime-paths.tsv":
+                    content = "".join(role + "\t/public/runtime/" + role + ".so\n" for role in INV["RUNTIME_ROLES"])
+                elif name == "runtime-files.sha256":
+                    content = "".join(hashlib.sha256(role.encode()).hexdigest() + "  /public/runtime/" + role + ".so\n"
+                                      for role in INV["RUNTIME_ROLES"])
+                else:
+                    content = "" if name == "jdk-links.tsv" else "a" * 64 + "  /public/runtime-file\n"
                 (folder / name).write_text(content)
-            for name in ("libc", "libstdcxx", "loader", "libgcc"):
+            for name in INV["RUNTIME_ROLES"]:
                 (folder / (name + ".elf")).write_text("Class: ELF64\nType: DYN\nMachine: Advanced Micro Devices X86-64\n")
         (root / "apt-plan.log").write_text("Inst python3-minimal (3.12 Ubuntu)\nInst python3 (3.12 Ubuntu)\nInst time (1.9 Ubuntu)\n")
         for name in INV["VERSION_TOOLS"]:
@@ -90,6 +96,10 @@ class NativeToolingImageTest(unittest.TestCase):
             if mutation == "link":
                 item = tarfile.TarInfo("linked")
                 item.type, item.linkname = tarfile.SYMTYPE, "/outside"
+                archive.addfile(item)
+            if mutation in ("char-device", "block-device", "fifo"):
+                item = tarfile.TarInfo("nonregular")
+                item.type = {"char-device": tarfile.CHRTYPE, "block-device": tarfile.BLKTYPE, "fifo": tarfile.FIFOTYPE}[mutation]
                 archive.addfile(item)
         return image
 
@@ -154,9 +164,57 @@ class NativeToolingImageTest(unittest.TestCase):
                 else:
                     self.assertEqual(["python3", "python3-minimal", "time"], INV["verify"](root)["added_packages"])
 
+    def test_complete_runtime_roles_match_recipe_and_reject_missing_or_mutated_dependencies(self):
+        """Every named native dependency needs matching path, bytes and ELF evidence in both phases."""
+        recipe = (TOOL.HERE / "native-tooling/prepare.sh").read_text()
+        line = next(line for line in recipe.splitlines() if line.strip().startswith("for task_spec in "))
+        specs = shlex.split(line.split(" in ", 1)[1].removesuffix("; do"))
+        self.assertEqual(INV["RUNTIME_ROLES"], tuple(spec.split(":", 1)[0] for spec in specs))
+        required = {"libm": "/lib/x86_64-linux-gnu/libm.so.6", "libdl": "/lib/x86_64-linux-gnu/libdl.so.2",
+                    "libpthread": "/lib/x86_64-linux-gnu/libpthread.so.0"}
+        self.assertEqual(required, {role: path for role, path in (spec.split(":", 1) for spec in specs) if role in required})
+        for role in INV["RUNTIME_ROLES"]:
+            for mutation in ("missing-role", "missing-elf", "changed-bytes", "changed-path", "invalid-elf"):
+                with self.subTest(role=role, mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory) / "proof"
+                    self.proof(root)
+                    if mutation == "missing-role":
+                        for phase in ("before", "after"):
+                            for filename in ("runtime-paths.tsv", "runtime-files.sha256"):
+                                path = root / phase / filename
+                                path.write_text("".join(line for line in path.read_text().splitlines(keepends=True)
+                                                        if "/runtime/" + role + ".so" not in line))
+                    elif mutation == "missing-elf":
+                        (root / "after" / (role + ".elf")).unlink()
+                    elif mutation == "changed-bytes":
+                        path = root / "after/runtime-files.sha256"
+                        path.write_text(path.read_text().replace(hashlib.sha256(role.encode()).hexdigest(), "b" * 64))
+                    elif mutation == "changed-path":
+                        path = root / "after/runtime-paths.tsv"
+                        path.write_text(path.read_text().replace("/runtime/" + role + ".so", "/runtime/other.so"))
+                    else:
+                        (root / "after" / (role + ".elf")).write_text("GROUP ( /some/library.so )\n")
+                    with self.assertRaises(ValueError):
+                        INV["verify"](root)
+        for mutation in ("one-hash-row", "duplicate-role", "unknown-role", "hash-path-mismatch"):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "proof"
+                self.proof(root)
+                for phase in ("before", "after"):
+                    if mutation == "one-hash-row":
+                        path = root / phase / "runtime-files.sha256"
+                        path.write_text(path.read_text().splitlines()[0] + "\n")
+                    else:
+                        path = root / phase / ("runtime-files.sha256" if mutation == "hash-path-mismatch" else "runtime-paths.tsv")
+                        text = path.read_text()
+                        text = text.replace("/runtime/libm.so", "/runtime/mismatched.so") if mutation == "hash-path-mismatch" else text.replace("libm\t", "libc\t" if mutation == "duplicate-role" else "unknown\t")
+                        path.write_text(text)
+                with self.assertRaises(ValueError):
+                    INV["verify"](root)
+
     def test_docker_archive_requires_exact_config_layers_and_safe_unique_outer_paths(self):
         """An archive label cannot replace the actual config/layer byte identities."""
-        for mutation in (None, "config", "layer", "count", "escape", "duplicate", "link", "truncate"):
+        for mutation in (None, "config", "layer", "count", "escape", "duplicate", "link", "truncate", "char-device", "block-device", "fifo"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "image.docker.tar"
                 image = self.archive(path, mutation)
