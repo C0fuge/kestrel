@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect optional, scoped runner/kernel pressure evidence without changing benchmark gates."""
+"""Collect optional, scoped runner/kernel evidence without changing benchmark gates."""
 
 import argparse
 import json
@@ -14,6 +14,9 @@ import time
 HOST_PERIODIC_FILES = ("/proc/stat", "/proc/pressure/cpu", "/proc/pressure/memory", "/proc/pressure/io")
 HOST_SNAPSHOT_FILES = ("/proc/meminfo", *HOST_PERIODIC_FILES)
 CGROUP_PRESSURE_FILES = tuple("/sys/fs/cgroup/" + name + ".pressure" for name in ("cpu", "memory", "io"))
+CGROUP_COUNTER_FILES = tuple("/sys/fs/cgroup/" + name for name in (
+    "cpu.stat", "cpu.max", "cpuset.cpus.effective", "memory.current", "memory.peak",
+    "memory.max", "memory.swap.max", "memory.events", "pids.current", "pids.max", "io.stat"))
 DOCKER_INFO_FORMAT = ('{"ncpu":{{.NCPU}},"mem_total_bytes":{{.MemTotal}},'
                       '"storage_driver":{{json .Driver}},"cgroup_driver":{{json .CgroupDriver}},'
                       '"cgroup_version":{{json .CgroupVersion}}}')
@@ -81,7 +84,7 @@ def framed_read_command(paths):
 
 def wrapped_trial(command, output="/output", paths=None):
     """Capture kernel/cgroup snapshots around a child while preserving exits and forwarding signals."""
-    paths = (*HOST_SNAPSHOT_FILES, *CGROUP_PRESSURE_FILES) if paths is None else paths
+    paths = (*HOST_SNAPSHOT_FILES, *CGROUP_PRESSURE_FILES, *CGROUP_COUNTER_FILES) if paths is None else paths
     snapshot = framed_read_command(paths)
     script = """snapshot() {
   { printf '@@TIMESTAMP_NS %s\\n' "$(date +%s%N)";
