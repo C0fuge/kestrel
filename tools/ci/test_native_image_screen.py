@@ -52,6 +52,116 @@ class PreparedScreenTest(unittest.TestCase):
             run.assert_not_called()
             popen.assert_not_called()
 
+    def test_confirmation_is_frozen_and_its_trial_bounds_match_the_selected_workload(self):
+        screen, confirmation = BRIDGE.profile_settings(), BRIDGE.profile_settings("confirmation")
+        self.assertEqual(BRIDGE.PROFILE, screen)
+        changed = {key: value for key, value in confirmation.items() if screen[key] != value}
+        self.assertEqual({"SCREEN_ROUNDS": "3", "SCREEN_SECONDS": "15", "SCREEN_CLIENTS": "8,32"}, changed)
+        confirmation["SCREEN_SECONDS"] = "99"
+        self.assertEqual("15", BRIDGE.profile_settings("confirmation")["SCREEN_SECONDS"])
+        confirmation = BRIDGE.profile_settings("confirmation")
+        self.assertEqual(1486, SCREEN.planned_measurement_seconds(3, 15, [8, 32], 3, "per-step")
+                         + 7 * SCREEN.NATIVE_IDENTITY_SECONDS + 60)
+        self.assertLessEqual(1486, SCREEN.PLANNED_WORK_LIMIT_SECONDS)
+        for profile, ranked_bound in ((screen, 283), (confirmation, 220)):
+            self.assertEqual(ranked_bound, BRIDGE.trial_timeout(profile, "r1-A"))
+            self.assertEqual(ranked_bound, BRIDGE.trial_timeout(profile, "r3-B"))
+            for name in ("preflight", "native-preflight-B"):
+                self.assertEqual(130, BRIDGE.trial_timeout(profile, name))
+            self.assertEqual(600, BRIDGE.trial_timeout(profile, "build-A"))
+            self.assertEqual(600, BRIDGE.trial_timeout(profile, "build-B"))
+        for invalid in ("full", "Confirmation", "", "../screen"):
+            with self.subTest(profile=invalid), self.assertRaises(ValueError):
+                BRIDGE.profile_settings(invalid)
+
+    def test_invalid_cli_profile_is_refused_before_source_or_docker_access(self):
+        with mock.patch.object(sys, "argv", ["bridge", "--native-controls", "/unused", "--output", "/unused",
+                                             "--profile", "arbitrary"]), \
+                mock.patch.object(BRIDGE, "source_identity") as source, \
+                mock.patch.object(BRIDGE.subprocess, "run") as run, \
+                mock.patch.object(BRIDGE.subprocess, "Popen") as popen, mock.patch.object(sys, "stderr"):
+            with self.assertRaises(SystemExit) as caught:
+                BRIDGE.main()
+            self.assertEqual(2, caught.exception.code)
+            source.assert_not_called()
+            run.assert_not_called()
+            popen.assert_not_called()
+
+    def test_confirmation_budget_inherits_checks_and_agrees_with_workflow_deadlines(self):
+        class PinnedBudget:
+            def __init__(self, seconds, output):
+                self.legacy = (seconds, output)
+
+            def timeout(self, maximum, label):
+                return min(maximum, self.deadline - BRIDGE.time.monotonic() - 12)
+
+            def check(self, label):
+                if BRIDGE.time.monotonic() >= self.deadline:
+                    raise TimeoutError(label)
+
+        saved = {}
+        native = {"SMOKE": {"WorkBudget": PinnedBudget},
+                  "BUILD": {"save": lambda path, value: saved.update({path.name: value})}}
+        output = Path("/task/output")
+        screen = BRIDGE.work_budget(native, output)
+        self.assertIs(type(screen), PinnedBudget)
+        self.assertEqual((1320, output), screen.legacy)
+        self.assertFalse(saved)
+        with mock.patch.object(BRIDGE.time, "monotonic", return_value=100):
+            confirmation = BRIDGE.work_budget(native, output, "confirmation")
+            self.assertEqual((100, 3400, output), (confirmation.started, confirmation.deadline, confirmation.evidence))
+            self.assertEqual(600, confirmation.timeout(600, "build"))
+            confirmation.check("before")
+        self.assertIs(type(confirmation).timeout, PinnedBudget.timeout)
+        self.assertIs(type(confirmation).check, PinnedBudget.check)
+        self.assertEqual({"work_seconds": 3300, "step_seconds": 3480, "finalization_reserve_seconds": 180,
+                          "process_stop_reserve_seconds": 12}, saved["work-budget.json"])
+        with mock.patch.object(BRIDGE.time, "monotonic", return_value=3390):
+            self.assertEqual(-2, confirmation.timeout(600, "deadline"))
+        with mock.patch.object(BRIDGE.time, "monotonic", return_value=3400), self.assertRaises(TimeoutError):
+            confirmation.check("expired")
+        workflow = (Path(__file__).parents[2] / ".github/workflows/native-image-screen.yml").read_text()
+        self.assertIn("timeout-minutes: ${{ inputs.profile == 'confirmation' && 75 || 40 }}", workflow)
+        self.assertIn("timeout-minutes: ${{ inputs.profile == 'confirmation' && 58 || 25 }}", workflow)
+        self.assertEqual({"work_seconds": 1320, "step_seconds": 1500}, BRIDGE.PROFILE_LIMITS["screen"])
+        self.assertEqual(58 * 60, BRIDGE.PROFILE_LIMITS["confirmation"]["step_seconds"])
+        self.assertGreaterEqual(3300 - (2 * 600 + 1486), 600)
+
+    def test_selected_profile_flows_to_executor_and_success_or_failure_metadata(self):
+        for name, variant, failing in (("screen", "gcc", False), ("confirmation", "clang", False),
+                                       ("confirmation", "clang", True)):
+            with self.subTest(profile=name, failing=failing), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output, proof = root / "output", root / "proof"
+                native = {"IMAGE_ID": IMAGE_ID, "CLASSIC": {"guard": mock.Mock()}, "load_image": mock.Mock(),
+                          "BUILD": {"save": lambda path, value: path.write_text(json.dumps(value)), "seal": mock.Mock()}}
+                argv = ["bridge", "--native-controls", str(root / "controls"), "--output", str(output),
+                        "--work", str(root / "work"), "--baseline", str(root / "baseline"),
+                        "--candidate", str(root / "candidate"), "--candidate-variant", variant]
+                if name != "screen":
+                    argv += ["--profile", name]
+                with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, {}, clear=True), \
+                        mock.patch.object(BRIDGE, "source_identity"), \
+                        mock.patch.object(BRIDGE.runpy, "run_path", return_value=native), \
+                        mock.patch.object(BRIDGE, "work_budget") as budget, \
+                        mock.patch.object(BRIDGE, "fetch_proof", return_value=(proof, root / "prepared", "image")), \
+                        mock.patch.object(BRIDGE, "verify_correctness"), \
+                        mock.patch.object(SCREEN, "main", side_effect=ValueError("synthetic failure") if failing else None) as run:
+                    if failing:
+                        with self.assertRaisesRegex(ValueError, "synthetic failure"):
+                            BRIDGE.main()
+                    else:
+                        BRIDGE.main()
+                    selected = BRIDGE.candidate_settings(proof, variant, name)[1]
+                    self.assertEqual(selected, run.call_args.kwargs["prepared_executor"].profile)
+                    self.assertEqual(selected, {key: os.environ[key] for key in selected})
+                    self.assertIn(str(proof / "stock/duckdb_jdbc.jar"), sys.argv)
+                    self.assertIn(str(proof / variant / "duckdb_jdbc.jar"), sys.argv)
+                    budget.assert_called_once_with(native, output, name)
+                metadata = json.loads((output / ("failure.json" if failing else "result.json")).read_text())
+                self.assertEqual((name, variant, "stock", selected),
+                                 (metadata["profile_name"], metadata["candidate_variant"], metadata["baseline_variant"], metadata["profile"]))
+
     def test_correctness_projection_recreates_only_generated_verdicts_and_rejects_changed_outcomes(self):
         """Real exclusive writes must succeed without touching original verdicts or losing raw observations."""
         for mismatch in (None, "verified.json", "upstream-verified.json"):

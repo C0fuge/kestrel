@@ -11,7 +11,7 @@ timing container starts. Preparation archive/config/layer checks and loading reu
 those pinned controls, following empty-daemon classic overlay2 setup. No native
 engine, image or APT dependency transaction is repeated.
 
-The first profile is fixed: stock versus GCC, one paired round, ten seconds at
+The default `screen` profile is fixed: stock versus GCC, one paired round, ten seconds at
 each of1/8/32 clients, one bounded heavy query every four queries, three-second
 per-step warmups, pinned four-CPU affinity, identical server options. The91 Java
 class entries are byte-identical across stock/GCC/Clang, but distribution manifests
@@ -21,6 +21,15 @@ The optional `candidate_variant` workflow choice / `--candidate-variant` CLI cho
 accepts only `gcc` or `clang`, defaulting to `gcc`. It selects the corresponding
 already-verified JAR and descriptive label; the baseline stays stock, every other
 profile setting stays fixed, and the choice is recorded in result/failure metadata.
+
+The `profile` workflow choice / `--profile` CLI choice accepts only `screen`
+(default) or `confirmation`. Confirmation runs three alternating paired rounds
+(AB/BA/AB), fifteen seconds at each of8/32 clients, the same three-second per-step
+warmups, heavy-every-four workload, pinned four CPUs and empty variant options.
+It changes no image, source, correctness or runtime pin. Candidate choice remains
+independent and defaults to GCC; choose `candidate_variant=clang` explicitly to
+confirm the Clang screen. The selected profile name and complete frozen settings
+are recorded in both result and failure metadata.
 
 `optimization-screen.py` adds an optional `--prepared-image-id` hook. Its verified
 Python caller must also supply a bounded executor, expected mapped runtime hash
@@ -33,7 +42,17 @@ reaches the first A identity gate before warmup, then every subsequent fork.
 
 The adapter preserves the existing command/harness, same compiled server/class
 checks, answer checksums, warmup plan and metrics collectors. It bounds builds,
-query trials, Docker exec polls and the common22-minute allowance. Four CPU IDs,
+query trials and Docker exec polls. The default screen retains its1320-second
+controller allowance and25-minute work step (40-minute job). Confirmation keeps
+the optimizer's1500-second admission limit:1146 planned measurement seconds plus
+seven40-second identity allowances and60 seconds for the separate B preflight
+is1486 seconds. Its controller allows3300 seconds, covering two600-second build
+caps, those1486 seconds and614 seconds shared setup/collection headroom; actual
+per-trial caps also include the original24-second setup allowance. The controller
+inherits the pinned timeout/check implementation with accurate deadline metadata.
+The confirmation work step is58 minutes, leaving180 seconds beyond the controller;
+its75-minute job also reserves time for setup, the separate three-minute always-run
+cleanup and artifact upload. These are common deadlines, not per-command extensions. Four CPU IDs,
 8 GiB/no-swap and1024 processes are verified in the actual container and required
 before/after cgroup frames, with zero OOM events. Native correctness used a
 different2-CPU/10-GiB envelope; its success is a prerequisite, not proof of these

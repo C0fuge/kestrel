@@ -8,6 +8,11 @@ on:
         type: choice
         options: [gcc, clang]
         default: gcc
+      profile:
+        description: "Frozen comparison preset; confirmation uses three alternating paired rounds"
+        type: choice
+        options: [screen, confirmation]
+        default: screen
   push:
     branches: [ci/native-image-screen-20261202]
     paths: [.github/workflows/native-image-screen.yml]
@@ -24,7 +29,7 @@ jobs:
   screen:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: ${{ inputs.profile == 'confirmation' && 75 || 40 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -57,14 +62,16 @@ jobs:
           python3 native-controls/tools/ci/native-tooling/classic-store.py --output "$RUNNER_TEMP/native-screen-backend"
       - name: Verify completed native correctness and execute one fixed comparison
         id: work
-        timeout-minutes: 25
+        timeout-minutes: ${{ inputs.profile == 'confirmation' && 58 || 25 }}
         env:
           GH_TOKEN: ${{ github.token }}
           NATIVE_CANDIDATE_VARIANT: ${{ inputs.candidate_variant || 'gcc' }}
+          NATIVE_SCREEN_PROFILE: ${{ inputs.profile || 'screen' }}
         run: |
           python3 control/tools/ci/native-image-screen.py --native-controls native-controls \
             --baseline baseline --candidate candidate --work "$RUNNER_TEMP/native-screen-work" \
-            --output "$RUNNER_TEMP/native-screen-evidence" --candidate-variant "$NATIVE_CANDIDATE_VARIANT"
+            --output "$RUNNER_TEMP/native-screen-evidence" --candidate-variant "$NATIVE_CANDIDATE_VARIANT" \
+            --profile "$NATIVE_SCREEN_PROFILE"
       - name: Stop exact owned trials and seal partial evidence
         if: always()
         timeout-minutes: 3

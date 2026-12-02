@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate one fixed stock/GCC whole-JAR distribution screen on immutable exact-image correctness."""
+"""Gate frozen whole-JAR distribution comparisons on immutable exact-image correctness."""
 
 import argparse
 import hashlib
@@ -32,6 +32,10 @@ RUNTIME_SHA = "1fd75fe70354a416d75aef22bcae68c47bd25d20e2d0568c30b1a9838cf62f11"
 PROFILE = {"SCREEN_ROUNDS": "1", "SCREEN_SECONDS": "10", "SCREEN_CLIENTS": "1,8,32",
            "SCREEN_HEAVY_EVERY": "4", "SCREEN_WARMUP_MODE": "per-step", "SCREEN_WARMUP_SECONDS": "3",
            "SCREEN_CPU_MODE": "pinned", "SCREEN_VARIANT_NAME": "stock-vs-gcc-whole-jar", "SCREEN_VARIANT_OPTIONS": ""}
+PROFILES = {"screen": PROFILE, "confirmation": {**PROFILE, "SCREEN_ROUNDS": "3", "SCREEN_SECONDS": "15",
+                                                "SCREEN_CLIENTS": "8,32"}}
+PROFILE_LIMITS = {"screen": {"work_seconds": 1320, "step_seconds": 1500},
+                  "confirmation": {"work_seconds": 3300, "step_seconds": 3480}}
 CGROUP_FILES = tuple("/sys/fs/cgroup/" + name for name in
                      ("cpu.stat", "cpu.max", "cpuset.cpus.effective", "memory.current", "memory.peak", "memory.max",
                       "memory.swap.max", "memory.events", "pids.max", "io.stat"))
@@ -48,10 +52,48 @@ def read(path):
     return json.loads(path.read_text())
 
 
-def candidate_settings(proof, variant="gcc"):
+def profile_settings(name="screen"):
+    """Return only a frozen preset without changing the historical screen defaults."""
+    require(name in PROFILES, "Profile must be screen or confirmation")
+    return dict(PROFILES[name])
+
+
+def work_budget(native, output, profile_name="screen"):
+    """Keep inherited deadline enforcement while recording the selected step's real cleanup reserve."""
+    limits = PROFILE_LIMITS[profile_name]
+    if profile_name == "screen":
+        return native["SMOKE"]["WorkBudget"](limits["work_seconds"], output)
+
+    class ConfirmationBudget(native["SMOKE"]["WorkBudget"]):
+        """Use the pinned timeout/check implementation with an accurate confirmation deadline."""
+
+        def __init__(self):
+            """Record the fixed confirmation work allowance and its separate step reserve."""
+            self.started = time.monotonic()
+            self.deadline = self.started + limits["work_seconds"]
+            self.evidence = output
+            native["BUILD"]["save"](output / "work-budget.json", {**limits,
+                                  "finalization_reserve_seconds": limits["step_seconds"] - limits["work_seconds"],
+                                  "process_stop_reserve_seconds": 12})
+
+    return ConfirmationBudget()
+
+
+def trial_timeout(profile, folder_name):
+    """Bound the selected frozen workload, retaining the existing build and preflight caps."""
+    if folder_name.startswith("build-"):
+        return 600
+    preflight = folder_name in ("preflight", "native-preflight-B")
+    seconds = 3 if preflight else int(profile["SCREEN_SECONDS"])
+    clients = [1] if preflight else [int(value) for value in profile["SCREEN_CLIENTS"].split(",")]
+    return SCREEN.trial_budget(seconds, clients, int(profile["SCREEN_WARMUP_SECONDS"]),
+                               profile["SCREEN_WARMUP_MODE"], 24)["planned_work_seconds"] + SCREEN.NATIVE_IDENTITY_SECONDS
+
+
+def candidate_settings(proof, variant="gcc", profile_name="screen"):
     """Select only one already-verified distribution, keeping every workload setting frozen."""
     require(variant in ("gcc", "clang"), "Candidate distribution must be gcc or clang")
-    profile = {**PROFILE, "SCREEN_VARIANT_NAME": "stock-vs-" + variant + "-whole-jar"}
+    profile = {**profile_settings(profile_name), "SCREEN_VARIANT_NAME": "stock-vs-" + variant + "-whole-jar"}
     return proof / variant / "duckdb_jdbc.jar", profile
 
 
@@ -155,8 +197,9 @@ def verify_resource_frames(folder, cpuset):
 class PreparedExecutor:
     """Bound the existing runner's exact commands and retain nonce/image-owned cleanup evidence."""
 
-    def __init__(self, native, budget):
+    def __init__(self, native, budget, profile=None):
         self.native, self.budget = native, budget
+        self.profile = dict(PROFILE if profile is None else profile)
 
     def __call__(self, command, folder, source):
         """Replace only the execution boundary; retain the existing Maven/harness arguments and collectors."""
@@ -186,10 +229,7 @@ class PreparedExecutor:
                     and limits["CpusetCpus"] == cpuset and len(cpu_ids(cpuset)) == 4
                     and sorted(limits["Binds"]) == sorted(binds) and not limits.get("Mounts")
                     and not limits.get("Privileged"), "Actual prepared performance container differs")
-            bound = (600 if folder.name.startswith("build-") else SCREEN.trial_budget(
-                3 if folder.name in ("preflight", "native-preflight-B") else 10,
-                [1] if folder.name in ("preflight", "native-preflight-B") else [1, 8, 32], 3, "per-step", 24)["planned_work_seconds"]
-                + SCREEN.NATIVE_IDENTITY_SECONDS)
+            bound = trial_timeout(self.profile, folder.name)
             deadline = time.monotonic() + self.budget.timeout(bound, folder.name)
             with (folder / "maven.log").open("w") as log, (folder / "cgroup.jsonl").open("w") as metrics:
                 process = subprocess.Popen(["docker", "start", "--attach", owned["id"]], stdout=log,
@@ -295,9 +335,11 @@ def main():
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--candidate-variant", choices=("gcc", "clang"), default="gcc")
+    parser.add_argument("--profile", choices=("screen", "confirmation"), default="screen")
     parser.add_argument("--finalize", action="store_true")
     parser.add_argument("--step-outcome", default="unknown")
     args = parser.parse_args()
+    _, profile = candidate_settings(Path("."), args.candidate_variant, args.profile)
     controls = args.native_controls.resolve()
     source_identity(controls, CONTROLS_SOURCE)
     native = runpy.run_path(str(controls / "tools/ci/native-image-smoke.py"))
@@ -313,27 +355,28 @@ def main():
     source_identity(args.candidate.resolve(), SERVER_SOURCE)
     output.mkdir(parents=True)
     work.mkdir(parents=True)
-    budget = native["SMOKE"]["WorkBudget"](1320, output)
+    budget = work_budget(native, output, args.profile)
     try:
         proof, prepared, image = fetch_proof(native, work, output, budget)
         verify_correctness(proof, prepared, native, controls, work / "correctness-replay", output)
         native["load_image"](prepared, image, output, budget)
-        candidate_jar, profile = candidate_settings(proof, args.candidate_variant)
+        candidate_jar, profile = candidate_settings(proof, args.candidate_variant, args.profile)
         os.environ.update(profile)
         sys.argv = [str(HERE / "optimization-screen.py"), "--baseline", str(args.baseline.resolve()),
                     "--candidate", str(args.candidate.resolve()), "--output", str(output / "screen"),
                     "--baseline-native-jar", str(proof / "stock/duckdb_jdbc.jar"),
                     "--candidate-native-jar", str(candidate_jar), "--prepared-image-id", native["IMAGE_ID"]]
-        SCREEN.main(prepared_executor=PreparedExecutor(native, budget), expected_native_runtime=RUNTIME_SHA,
+        SCREEN.main(prepared_executor=PreparedExecutor(native, budget, profile), expected_native_runtime=RUNTIME_SHA,
                     prepared_cache=work / "maven-cache")
         budget.check("completed-whole-jar-screen")
-        native["BUILD"]["save"](output / "result.json", {"ok": True, "profile": profile, "candidate_variant": args.candidate_variant,
+        native["BUILD"]["save"](output / "result.json", {"ok": True, "profile_name": args.profile, "profile": profile, "candidate_variant": args.candidate_variant,
                                 "baseline_variant": "stock", "server_source": SERVER_SOURCE,
                                 "native_controls_source": CONTROLS_SOURCE, "correctness_run": NATIVE_RUN,
                                 "image_id": native["IMAGE_ID"], "engine_rebuilt": False, "image_rebuilt": False,
-                                "scope": "One stock/" + args.candidate_variant + " whole-JAR distribution screen; no compiler-only attribution or adoption"})
+                                "scope": "Stock/" + args.candidate_variant + " whole-JAR distribution comparison; no compiler-only attribution or adoption"})
     except BaseException as error:
         native["BUILD"]["save"](output / "failure.json", {"error_type": type(error).__name__, "message": str(error),
+                                                          "profile_name": args.profile, "profile": profile,
                                                           "candidate_variant": args.candidate_variant, "baseline_variant": "stock"})
         raise
     finally:
