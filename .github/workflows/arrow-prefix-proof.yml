@@ -2,6 +2,9 @@ name: Arrow prefix artifact proof
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/arrow-prefix-proof-20261202]
+    paths: [.github/workflows/arrow-prefix-proof.yml]
 
 permissions:
   contents: read
@@ -12,6 +15,7 @@ concurrency:
 
 jobs:
   proof:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

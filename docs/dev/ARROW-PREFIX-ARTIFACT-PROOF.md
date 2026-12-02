@@ -4,6 +4,9 @@ This manual hosted workflow investigates per-record-batch protobuf scratch alloc
 It performs no benchmark and changes no server source, server POM, native engine or
 published dependency. The server continues to use its existing Arrow dependency.
 
+A branch/path-scoped push trigger registers this experimental workflow in GitHub.
+Its job is skipped on push; artifact work runs only on workflow_dispatch.
+
 The source is Apache Arrow Java 19.0.0 commit
 b410fb26d01c7cefc4c6e3443a53562164001371. Published binary, source archive and POM
 are pinned by SHA-256. The protobuf runtime is explicitly 4.34.1. Original source
