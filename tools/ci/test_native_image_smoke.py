@@ -25,6 +25,30 @@ def sha(value):
 class ImageSmokeTest(unittest.TestCase):
     """Never infer correctness from successful downloads, image loading or a stopped client."""
 
+    def test_jfr_json_stdout_stays_strict_while_diagnostic_stderr_is_retained(self):
+        """Exercise the actual shell guard with a fake JFR, including malformed/private/nonzero refusals."""
+        recipe = (IMAGE.HERE / "native-compiler/smoke.sh").read_text()
+        start = recipe.index("jfr print --json --events")
+        guard = recipe[start:recipe.index("# Select cheap upstream JDBC checks;", start)]
+        diagnostic = "Picked up JAVA_TOOL_OPTIONS: -Duser.home=/tmp/native-home"
+        fake = ('smoke=$1; task_payload=$2; task_jfr_status=$3; rc=0\n'
+                'jfr() { printf "%s\\n" "' + diagnostic + '" >&2; '
+                'printf "%s\\n" "$task_payload"; return "$task_jfr_status"; }\n')
+        for label, payload, status, accepted in (
+                ("valid", '{"recording":{"events":[]}}', 0, True),
+                ("private-event", '{"recording":{"events":[{"type":"jdk.InitialEnvironmentVariable"}]}}', 0, False),
+                ("malformed", '{"recording":', 0, False),
+                ("jfr-failure", '{"recording":{"events":[]}}', 7, False)):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", fake + guard + '\nexit "$rc"\n',
+                                         "fake-jfr-test", str(root), payload, str(status)], capture_output=True, text=True)
+                self.assertEqual(accepted, result.returncode == 0)
+                self.assertEqual(payload + "\n", (root / "jfr-private-events.json").read_text())
+                self.assertEqual(diagnostic + "\n", (root / "jfr-private-events.stderr").read_text())
+                if accepted:
+                    self.assertEqual([], json.loads((root / "jfr-private-events.json").read_text())["recording"]["events"])
+
     def owned(self):
         return {"name": "native-image-smoke-" + "a" * 32, "nonce": "a" * 32, "id": "b" * 64}
 
