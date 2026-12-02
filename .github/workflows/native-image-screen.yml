@@ -1,0 +1,104 @@
+name: Prepared image whole-JAR distribution screen
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_variant:
+        description: "Already-verified whole-JAR candidate; baseline is always stock and the workload is fixed"
+        type: choice
+        options: [gcc, clang]
+        default: gcc
+      profile:
+        description: "Frozen comparison preset; confirmation uses three alternating paired rounds"
+        type: choice
+        options: [screen, confirmation]
+        default: screen
+  push:
+    branches: [ci/native-image-screen-20261202]
+    paths: [.github/workflows/native-image-screen.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: native-image-screen-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  screen:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.profile == 'confirmation' && 75 || 40 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 152c5d0309cf12408192c1042cb25145e885fb8d
+          path: native-controls
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fcb8fd28b8a8e532371246fe3adaa19f29a93363
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fcb8fd28b8a8e532371246fe3adaa19f29a93363
+          path: candidate
+          persist-credentials: false
+      - name: Check legacy and prepared screening boundaries
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s control/tools/ci -p test_optimization_screen.py -v
+          python3 -m unittest discover -s control/tools/ci -p test_native_image_screen.py -v
+          command -v docker zstd gh python3 readelf
+      - name: Select classic storage on this empty dedicated runner
+        timeout-minutes: 5
+        run: |
+          python3 native-controls/tools/ci/native-tooling/classic-store.py --output "$RUNNER_TEMP/native-screen-backend"
+      - name: Verify completed native correctness and execute one fixed comparison
+        id: work
+        timeout-minutes: ${{ inputs.profile == 'confirmation' && 58 || 25 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_CANDIDATE_VARIANT: ${{ inputs.candidate_variant || 'gcc' }}
+          NATIVE_SCREEN_PROFILE: ${{ inputs.profile || 'screen' }}
+        run: |
+          python3 control/tools/ci/native-image-screen.py --native-controls native-controls \
+            --baseline baseline --candidate candidate --work "$RUNNER_TEMP/native-screen-work" \
+            --output "$RUNNER_TEMP/native-screen-evidence" --candidate-variant "$NATIVE_CANDIDATE_VARIANT" \
+            --profile "$NATIVE_SCREEN_PROFILE"
+      - name: Stop exact owned trials and seal partial evidence
+        if: always()
+        timeout-minutes: 3
+        env:
+          WORK_STEP_OUTCOME: ${{ steps.work.outcome }}
+        run: |
+          python3 control/tools/ci/native-image-screen.py --native-controls native-controls --finalize \
+            --output "$RUNNER_TEMP/native-screen-evidence" --step-outcome "$WORK_STEP_OUTCOME"
+      - name: Publish the descriptive whole-JAR summary
+        if: always()
+        run: |
+          echo 'Whole-JAR distribution screen; no compiler-only attribution or adoption.' >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$RUNNER_TEMP/native-screen-evidence/screen/summary.md" ]; then
+            cat "$RUNNER_TEMP/native-screen-evidence/screen/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-image-screen-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-screen-evidence
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-screen-backend-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-screen-backend
+          if-no-files-found: warn
+          retention-days: 30
