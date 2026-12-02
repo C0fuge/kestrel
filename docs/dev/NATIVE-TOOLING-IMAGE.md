@@ -48,6 +48,12 @@ installed packages. The exact preinstalled inventory generates a retained
 `installed-versions.pref`, giving each installed binary package/version priority
 1001. Policy, simulation and installation all use this command-scoped preferences
 file; system preference files and package hold/manual state are not modified.
+After those exact records, one generic priority-990 preference selects archive
+`a=noble` (Ubuntu 24.04 base) for new tooling where available. This archive selector
+does not match `noble-updates` or `noble-security` merely because their codename is
+also noble. The preference is not a hard exclusion of other new-package origins;
+the actual selected versions remain in the retained policy and installation plan.
+The higher-priority installed-version records continue to protect every old package.
 This prevents incidental dependency upgrades such as the refused `libexpat1`
 change in run `46780393115`. Solver failure remains a failure when the requested
 tools cannot coexist with those versions. See [APT preferences](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.html).

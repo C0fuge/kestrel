@@ -45,6 +45,7 @@ awk -F '\t' '
   { printf "Package: %s\nPin: version %s\nPin-Priority: 1001\n\n", $1, $2 }
   END { if (NR == 0) exit 1 }
 ' "$proof/before/packages.tsv" > "$proof/installed-versions.pref"
+printf 'Package: *\nPin: release a=noble\nPin-Priority: 990\n\n' >> "$proof/installed-versions.pref"
 task_apt_options=(-o "Dir::Etc::preferences=$proof/installed-versions.pref")
 phase=apt-update
 apt-get update > "$proof/apt-update.log" 2>&1

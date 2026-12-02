@@ -416,7 +416,7 @@ class NativeToolingImageTest(unittest.TestCase):
         self.assertIn("--no-install-recommends --no-upgrade -y python3 time", recipe)
 
     def test_exact_installed_preferences_and_same_policy_apply_to_simulation_and_install(self):
-        """The actual pre-Python recipe preserves epoch/multiarch versions and passes one pin file to every resolver call."""
+        """Exact installed versions outrank the base-suite preference in the same policy used for every resolver call."""
         recipe = (TOOL.HERE / "native-tooling/prepare.sh").read_text()
         generation = recipe.split("phase=apt-preferences\n", 1)[1].split("phase=apt-update\n", 1)[0]
         inventory = "libexpat1:amd64\t2.6.1-2ubuntu0.4\nlibc6:amd64\t2.39-0ubuntu8.6\nbase-files\t13ubuntu10.3\nepoch-package\t2:1.0+build~1-3\n"
@@ -432,9 +432,13 @@ class NativeToolingImageTest(unittest.TestCase):
             program = "proof=" + shlex.quote(str(root)) + "\n" + generation + mocks + "\n".join(commands)
             subprocess.run(["bash", "-euo", "pipefail", "-c", program], check=True, capture_output=True)
             actual = {}
-            for block in (root / "installed-versions.pref").read_text().strip().split("\n\n"):
+            blocks = (root / "installed-versions.pref").read_text().strip().split("\n\n")
+            base_policy = dict(line.split(": ", 1) for line in blocks[-1].splitlines())
+            self.assertEqual({"Package": "*", "Pin": "release a=noble", "Pin-Priority": "990"}, base_policy)
+            for block in blocks[:-1]:
                 fields = dict(line.split(": ", 1) for line in block.splitlines())
                 self.assertEqual("1001", fields["Pin-Priority"])
+                self.assertGreater(int(fields["Pin-Priority"]), int(base_policy["Pin-Priority"]))
                 self.assertTrue(fields["Pin"].startswith("version "))
                 actual[fields["Package"]] = fields["Pin"].removeprefix("version ")
             self.assertEqual(wanted, actual)
@@ -453,6 +457,7 @@ class NativeToolingImageTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
         self.assertNotIn("apt-mark", recipe)
         self.assertNotIn("--allow-downgrades", recipe)
+        self.assertNotIn("-t noble", recipe)
 
     def test_finalizer_seals_retained_status_even_if_daemon_cleanup_fails(self):
         """An unavailable daemon cannot turn partial evidence into a reusable image claim."""
