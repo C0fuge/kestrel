@@ -2,10 +2,13 @@ package pro.surpin.data.arrowflight.server.adapters;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -76,7 +79,7 @@ class DuckDbPreparedSchemasTest {
     }
 
     /**
-     * Preserves parameterless, typed, untyped, named and numeric-probe schemas.
+     * Preserves parameterless, typed, untyped and numeric-probe schemas.
      *
      * @throws Exception on metadata or fixture failure
      */
@@ -90,12 +93,55 @@ class DuckDbPreparedSchemasTest {
             var untyped = adapter.describePreparedSchemas(allocator, "SELECT ? AS v", views);
             assertEquals(ArrowType.Utf8.INSTANCE, untyped.result().getFields().get(0).getType());
             for (String sql : List.of("SELECT CAST(? AS INTEGER) AS v", "SELECT ? + 1 AS v",
-                    "SELECT CAST(?::VARCHAR AS INTEGER) + 1 AS v", "SELECT CAST($named AS INTEGER) AS v")) {
+                    "SELECT CAST(?::VARCHAR AS INTEGER) + 1 AS v")) {
                 var schemas = adapter.describePreparedSchemas(allocator, sql, views);
                 assertEquals(1, schemas.parameters().getFields().size(), sql);
                 assertEquals(1, schemas.result().getFields().size(), sql);
                 assertSame(schemas.parameters(), adapter.describeParameters(sql, views));
             }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /**
+     * Preserves the JDBC driver's named-parameter refusal for null-bound metadata probes.
+     *
+     * @throws Exception on metadata or fixture failure
+     */
+    @Test
+    void namedParameterMetadataKeepsTheJdbcRefusal() throws Exception {
+        String namedSql = "SELECT CAST($named AS INTEGER) AS v";
+        try (var connection = DriverManager.getConnection("jdbc:duckdb:")) {
+            try (var positional = connection.prepareStatement("SELECT CAST(? AS INTEGER) AS v")) {
+                assertEquals(1, positional.getParameterMetaData().getParameterCount());
+                positional.setObject(1, null);
+                try (var result = positional.executeQuery()) {
+                    assertTrue(result.next());
+                    assertNull(result.getObject(1));
+                }
+            }
+            try (var named = connection.prepareStatement(namedSql)) {
+                assertEquals(1, named.getParameterMetaData().getParameterCount());
+                SQLException refused = assertThrows(SQLException.class, () -> {
+                    named.setObject(1, null);
+                    try (var result = named.executeQuery()) {
+                        result.next();
+                    }
+                });
+                assertTrue(refused.getMessage().contains("named"), refused.getMessage());
+            }
+        }
+
+        var pool = Executors.newSingleThreadExecutor();
+        try (var allocator = new RootAllocator(); var adapter = new DuckDbAdapter(config(), pool)) {
+            var views = views(1, "INTEGER");
+            SQLException paired = assertThrows(SQLException.class,
+                    () -> adapter.describePreparedSchemas(allocator, namedSql, views));
+            assertTrue(paired.getMessage().contains("named"), paired.getMessage());
+            SQLException legacy = assertThrows(SQLException.class,
+                    () -> adapter.describeComplete(allocator, namedSql, views));
+            assertTrue(legacy.getMessage().contains("named"), legacy.getMessage());
         } finally {
             pool.shutdownNow();
         }
