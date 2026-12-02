@@ -1,0 +1,72 @@
+name: Retained native correctness smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-smoke-resume-20261128]
+    paths: [.github/workflows/native-smoke-resume.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: native-smoke-resume-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: maven
+          cache-dependency-path: tools/ci/native-compiler/pom.xml
+      - name: Check retained-input gates and existing smoke recipes
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/ci -p test_native_smoke_resume.py -v
+          python3 -m unittest discover -s tools/ci -p test_native_compiler_build.py -v
+          bash -n tools/ci/native-compiler/smoke.sh
+          command -v readelf zstd gh java mvn
+      - name: Verify retained binaries and run all three correctness variants
+        id: work
+        timeout-minutes: 25 # Internal work budget is 22 minutes; three remain for sealing.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-smoke-resume.py \
+            --output "$RUNNER_TEMP/native-resume-evidence" \
+            --work "$RUNNER_TEMP/native-resume-work"
+      - name: Seal retained output after success, timeout or controller interruption
+        if: always()
+        env:
+          WORK_STEP_OUTCOME: ${{ steps.work.outcome }}
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-smoke-resume.py --finalize \
+            --output "$RUNNER_TEMP/native-resume-evidence" --step-outcome "$WORK_STEP_OUTCOME"
+      - name: Show the correctness result or retained failure
+        if: always()
+        run: |
+          for file in result.json failure.json; do
+            if [ -f "$RUNNER_TEMP/native-resume-evidence/$file" ]; then
+              cat "$RUNNER_TEMP/native-resume-evidence/$file"
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: retained-native-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-resume-evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30

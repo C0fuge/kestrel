@@ -1,0 +1,71 @@
+name: Prepare exact native tooling image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-tooling-prep-20261202]
+    paths: [.github/workflows/native-tooling-image.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-tooling-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check package, runtime, container cleanup and Docker archive gates
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/ci -p test_native_tooling_image.py -v
+          python3 -m unittest discover -s tools/ci -p test_native_classic_store.py -v
+          bash -n tools/ci/native-tooling/prepare.sh
+          command -v docker python3
+      - name: Select classic overlay2 on this empty GitHub-hosted preparation runner
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-tooling/classic-store.py --output "$RUNNER_TEMP/native-backend-evidence"
+      - name: Prepare only Python3 and GNU time in the pinned Maven runtime
+        timeout-minutes: 25 # Internal 22-minute budget reserves controller finalization time.
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-tooling-image.py --output "$RUNNER_TEMP/native-tooling-evidence"
+      - name: Stop exact owned package work and seal any retained evidence
+        if: always()
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 tools/ci/native-tooling-image.py --finalize --output "$RUNNER_TEMP/native-tooling-evidence"
+      - name: Show the verified archive result or retained failure
+        if: always()
+        run: |
+          for file in result.json failure.json workflow-cleanup-failure.json; do
+            if [ -f "$RUNNER_TEMP/native-tooling-evidence/$file" ]; then
+              cat "$RUNNER_TEMP/native-tooling-evidence/$file"
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-tooling-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-tooling-evidence
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain separate Docker backend setup evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-backend-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-backend-evidence
+          if-no-files-found: warn
+          retention-days: 30
