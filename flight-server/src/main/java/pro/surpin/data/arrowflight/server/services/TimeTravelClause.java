@@ -380,11 +380,38 @@ public final class TimeTravelClause {
                 i = j;
             } else {
                 Kind kind = c == '.' ? Kind.DOT : c == '-' ? Kind.MINUS : Kind.OTHER;
-                tokens.add(new Token(kind, i, i + 1, String.valueOf(c)));
+                tokens.add(new Token(kind, i, i + 1, symbolText(c)));
                 i++;
             }
         }
         return tokens;
+    }
+
+    /**
+     * Returns the text of one SQL symbol.
+     *
+     * @param symbol symbol character
+     * @return the symbol's single-character text
+     */
+    private static String symbolText(char symbol) {
+        return switch (symbol) {
+            case '.' -> ".";
+            case '-' -> "-";
+            case '(' -> "(";
+            case ')' -> ")";
+            case ',' -> ",";
+            case ';' -> ";";
+            case '*' -> "*";
+            case '+' -> "+";
+            case '/' -> "/";
+            case '=' -> "=";
+            case '<' -> "<";
+            case '>' -> ">";
+            case '!' -> "!";
+            case '?' -> "?";
+            case ':' -> ":";
+            default -> String.valueOf(symbol);
+        };
     }
 
     /**
