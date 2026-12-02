@@ -171,3 +171,8 @@ The sixteen focused methods remain results of the prior package run.
 This establishes the reviewed isolated package/network correctness prerequisite
 for one bounded paired screen. It does not establish a performance benefit,
 production throughput, main integration or distribution readiness.
+
+The subsequent [paired screen](ARROW-PREFIX-PAIRED-SCREEN.md) completed with all
+answer checks passing. Completion QPS fell in both pairs at all three tested
+concurrencies, while server CPU/query and aggregate p95/p99 increased. The
+experimental candidate is rejected; the control and main dependencies remain.
