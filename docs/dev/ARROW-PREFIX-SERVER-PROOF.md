@@ -115,3 +115,37 @@ does not establish an SDK or transport failure. Command logs, model inputs and
 cleanup evidence were retained, but the produced control package was outside the
 uploaded raw directory when collection failed. The owned container exited zero,
 was not OOM-killed and was removed. No benchmark ran.
+
+The [corrected package attempt](https://github.com/C0fuge/kestrel/actions/runs/46837812151)
+passed all sixteen named regression methods. Independent audit verified 1,959
+sealed raw files, both 59,217-entry packages with exactly the three permitted
+differences, 515 ordinary SDK classes per package, 487 equal compiled application
+classes and 62 selected provided coordinates per role. Every retained provided JAR
+matches its selected repository hash and size. Complete package bytes are retained.
+The first network launch passed six cases, including all 131,073 Parquet rows over
+129 batches, then failed the empty-enum fixture's full-domain assumption. The other
+launches were not reached. Child shutdown and controller cleanup passed.
+
+The pinned [schema importer](https://github.com/apache/arrow-java/blob/b410fb26d01c7cefc4c6e3443a53562164001371/c/src/main/java/org/apache/arrow/c/SchemaImporter.java)
+creates a typed empty dictionary, and the [stream reader](https://github.com/apache/arrow-java/blob/b410fb26d01c7cefc4c6e3443a53562164001371/c/src/main/java/org/apache/arrow/c/ArrowArrayStreamReader.java)
+loads values only when an array is available. That source chain supports an empty
+dictionary for this schema-only result; it does not reconstruct the SQL enum
+catalog. The failed artifact did not retain the actual dictionary values, so it
+does not directly establish their contents. The corrected oracle requires exactly
+one typed empty dictionary, encoded Utf8/unsigned-eight-bit schema and zero rows,
+batches and nulls. The populated case still requires exactly a, b and null with
+the complete two-value dictionary. Answer/provider observations are now saved before
+schema and case assertions. Each client launch also exercises the same oracle with
+two valid observations and ten invalid observations before its ten live cases.
+
+The follow-up network replay consumes the exact audited artifact and rechecks its
+seal, package equivalence, SDK containment, source/class ledgers, provided selection
+and sixteen prior XML methods. Those prior tests remain explicitly attributed to
+their original run. The packages, external client dependencies and deterministic
+data are mounted read-only from a fresh owned input cache; only the corrected
+external fixture is compiled. No package, SDK or native build, Maven resolution or
+data generation is repeated. Four new ten-case network launches must satisfy the
+same provider, native, data, allocator and owned-process checks. New raw retains
+exact upstream archive/member identities and all new observations without nesting
+the earlier large archive. Network success and any subsequent performance work
+remain subject to independent review.

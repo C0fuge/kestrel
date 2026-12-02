@@ -8,7 +8,7 @@
     "reviewed-server-runtime.json": "abc3161f00df21d750a93ba16ec068ba4272b43915a49d329b7d3970871f06ab",
     "reviewed-consumer.json": "992cc9d137d7da28bd24fc366ecfc58fcc84af9ed542aed726213be7051c7cc8"
   },
-  "fixture_sha256": "6c37857b9020b11e30275e36b7c9b2f0948738b3756ba0bbb84340532bcf6d88",
+  "fixture_sha256": "090942047084c5135eee44b731be2f7db522e6c96cce82e2849f75a29665daeb",
   "roles": [
     "control",
     "patched"

@@ -1,0 +1,94 @@
+name: Arrow prefix retained package network replay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/arrow-prefix-proof-20261202]
+    paths: [.github/workflows/arrow-prefix-network-replay.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: arrow-prefix-network-replay-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate exact retained-input and replay refusal guards
+        run: python3 -m unittest discover -s tools/ci -p 'test_arrow_prefix_network_replay.py' -v
+      - name: Download exact prior package evidence on the host
+        id: inputs
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/arrow-prefix-network-input"
+          gh api repos/C0fuge/kestrel/actions/runs/46837812151 > "$RUNNER_TEMP/arrow-prefix-network-input/run.json"
+          gh api repos/C0fuge/kestrel/actions/artifacts/15582398781 > "$RUNNER_TEMP/arrow-prefix-network-input/artifact.json"
+          gh api repos/C0fuge/kestrel/actions/artifacts/15582398781/zip > "$RUNNER_TEMP/arrow-prefix-network-input/prior.zip"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "arrow-prefix-network-input"
+          path = root / "prior.zip"
+          with path.open("rb") as source:
+              actual = hashlib.file_digest(source, "sha256").hexdigest()
+          receipt = {"bytes": path.stat().st_size, "sha256": actual,
+                     "expected_bytes": 963431081,
+                     "expected_sha256": "24e3c52c7bec1a2ec1e3cee14b6b7ce553147556ab50c6b953a5dd6c597771b3"}
+          (root / "download-receipt.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
+          if receipt["bytes"] != receipt["expected_bytes"] or actual != receipt["expected_sha256"]:
+              raise SystemExit("Prior package archive differs from the exact retained input")
+          PY
+      - name: Compile corrected client and replay four exact package launches
+        id: replay
+        timeout-minutes: 15
+        run: >-
+          python3 tools/ci/arrow-prefix-network-replay.py
+          --output "$RUNNER_TEMP/arrow-prefix-network-replay"
+          --artifact "$RUNNER_TEMP/arrow-prefix-network-input/prior.zip"
+          --receipts "$RUNNER_TEMP/arrow-prefix-network-input"
+      - name: Finalize interrupted owned replay without restarting work
+        if: always() && steps.replay.outcome != 'skipped'
+        timeout-minutes: 3
+        run: >-
+          python3 tools/ci/arrow-prefix-network-replay.py --finalize-only
+          --output "$RUNNER_TEMP/arrow-prefix-network-replay"
+      - name: Preserve a failed host download without nesting a valid prior archive
+        if: failure() && steps.inputs.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+          base = Path(os.environ["RUNNER_TEMP"])
+          source = base / "arrow-prefix-network-input/prior.zip"
+          if source.is_file():
+              target = base / "arrow-prefix-network-download-failure"
+              target.mkdir(exist_ok=False)
+              shutil.copyfile(source, target / "prior.zip")
+          PY
+      - name: Retain corrected source, plans, transcripts and all failure diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arrow-prefix-network-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/arrow-prefix-network-replay
+            ${{ runner.temp }}/arrow-prefix-network-replay-integrity-recovery
+            ${{ runner.temp }}/arrow-prefix-network-input/*.json
+            ${{ runner.temp }}/arrow-prefix-network-download-failure
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

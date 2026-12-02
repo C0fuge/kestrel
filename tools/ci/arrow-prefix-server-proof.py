@@ -769,8 +769,38 @@ class ServerProof(CONSUMER.ConsumerProof):
                      "-Dcheckstyle.skip", "-Dspotbugs.skip", "-Djacoco.skip=true"], 600)
         reports = self.output / "focused-reports"
         BASE.save(self.output / "focused-tests.json", verify_test_reports(reports))
-        cp_jars = [self.output / row["file"] for _, row in CONSUMER.ordered_items(original)]
-        cp = ":".join("/proof/" + str(path.relative_to(self.output)) for path in cp_jars)
+        network = self.network_checks(policy, reviewed, original, graphs, packages, classes)
+        if file_inventory(self.output / "input") != immutable_inputs:
+            raise ValueError("Immutable selected proof input changed")
+        for role in ROLES:
+            if BASE.digest(packages[role]) != BASE.digest(self.build_root / role / "flight-server/target/arrow-flight-server-1.0.0-shaded.jar"):
+                raise ValueError("Actual retained server package changed after build")
+            if archive_hashes(packages[role]) != json.loads((packages[role].parent / "package-entries.json").read_text()):
+                raise ValueError("Selected packaged class or resource changed after execution")
+            if any(BASE.digest(packages[role].parent / "libs" / row["filename"]) != row["sha256"] for row in libs[role].values()):
+                raise ValueError("Selected provided library changed after execution")
+            inventory = json.loads((self.output / "models" / (role + "-source.json")).read_text())["after"]
+            if any(BASE.digest(self.build_root / role / name) != expected for name, expected in inventory.items()):
+                raise ValueError("Tracked local build input changed during execution")
+        if any(BASE.digest(self.output / row["file"]) != row["sha256"] for graph in [original, *graphs.values()] for row in graph.values()):
+            raise ValueError("Selected external dependency changed after resolution")
+        self.snapshot("after")
+        BASE.save(self.output / "result.json", {"ok": True, "scope": "isolated actual server package and loopback Flight SQL correctness",
+             "benchmark_run": False, "sdk_recompiled": False, "server_source": CONSUMER.SERVER,
+             "consumer_model_ready": True, "server_integrated": False, "isolated_package_tested": True,
+             "network_transport_tested": True, "distribution_ready": False, "variants": list(ROLES),
+             "network_launches": network["network_launches"], "cases_per_launch": len(policy["cases"]),
+             "focused_tests": sum(SUITES.values()), "external_runtime_jars": len(original),
+             "package_entries": equivalent["entries"], **{key: network[key] for key in (
+                 "native_sha256", "mapped_libstdcxx_sha256", "native_roles")}, "image_id": self.image_id,
+             "image_ref": self.pins["image"], "java_runtime": self.pins["java_runtime"]})
+
+    def network_checks(self, policy, reviewed, original, graphs, packages, classes, evidence=None, reuse_data=False):
+        """Run unchanged separate-client network checks over exact new or retained input bytes."""
+        evidence = self.output if evidence is None else evidence
+        guest_root = "/proof" if evidence == self.output else "/prior"
+        cp_jars = [evidence / row["file"] for _, row in CONSUMER.ordered_items(original)]
+        cp = ":".join(guest_root + "/" + str(path.relative_to(evidence)) for path in cp_jars)
         self.guest("compile-external-client", ["javac", "-proc:none", "--release", "21", "-classpath", cp,
                    "-d", "/proof/client-classes", "/proof/input/PrefixPackagedClient.java"])
         generated = self.output / "client-classes"
@@ -779,12 +809,13 @@ class ServerProof(CONSUMER.ConsumerProof):
             raise ValueError("External client shadows a selected dependency class")
         java = ["java", "-ea", "--add-opens=java.base/java.nio=ALL-UNNAMED",
                 "-classpath", "/proof/client-classes:" + cp, "org.apache.arrow.flight.PrefixPackagedClient"]
-        data = self.output / "data"
-        generated_output = self.output / "data-generation"
-        generation_plan = {"mode": "generate", "output_dir": "/proof/data-generation", "data_dir": "/proof/data",
-                           "java_runtime": self.pins["java_runtime"]}
-        BASE.save(self.output / "models/generate-plan.json", generation_plan)
-        self.guest("generate-data", [*java, "/proof/models/generate-plan.json"], 120)
+        data = evidence / "data"
+        if not reuse_data:
+            generated_output = self.output / "data-generation"
+            generation_plan = {"mode": "generate", "output_dir": "/proof/data-generation", "data_dir": "/proof/data",
+                               "java_runtime": self.pins["java_runtime"]}
+            BASE.save(self.output / "models/generate-plan.json", generation_plan)
+            self.guest("generate-data", [*java, "/proof/models/generate-plan.json"], 120)
         manifest = data / "data-manifest.json"
         if not manifest.is_file() or manifest.is_symlink():
             raise ValueError("Missing deterministic dataset receipt")
@@ -799,14 +830,14 @@ class ServerProof(CONSUMER.ConsumerProof):
             if native_hash(package) != expected_native:
                 raise ValueError("Packaged native engine differs from unchanged stock JNI")
             server_jars = [package, *sorted((package.parent / "libs").glob("*.jar"))]
-            server_paths = {path: "/proof/" + str(path.relative_to(self.output)) for path in server_jars}
+            server_paths = {path: guest_root + "/" + str(path.relative_to(evidence)) for path in server_jars}
             for mode in (False, True):
                 label = role + ("-retaining" if mode else "-copy")
                 folder = self.output / "runtime" / label
                 plan = {"mode": "run", "output_dir": "/proof/runtime/" + label, "role": role, "zero_copy": mode,
                         "server_jar": server_paths[package], "server_jar_sha256": BASE.digest(package),
                         "server_classpath_entries": [server_paths[path] for path in server_jars],
-                        "server_main": MAIN, "data_dir": "/proof/data", "data_manifest_sha256": BASE.digest(manifest),
+                        "server_main": MAIN, "data_dir": guest_root + "/data", "data_manifest_sha256": BASE.digest(manifest),
                         "java_runtime": self.pins["java_runtime"], "server_class_log": "/proof/runtime/" + label + "/server-classes.log",
                         "expected_server_class_sha256": reviewed["sdk_jars"][role]["class_sha256"],
                         "client_expected_core_jar_sha256": CONSUMER.JARS["original"][1],
@@ -822,17 +853,24 @@ class ServerProof(CONSUMER.ConsumerProof):
                 self.guest("network-" + label, command, 240)
                 summary = json.loads((folder / "summary.json").read_text())
                 outcomes[label] = verify_client(summary, plan, policy["cases"])
+                oracle = json.loads((folder / "enum-oracle-regression.json").read_text())
+                expected_refusals = {"missing-provider", "missing-encoding", "wrong-value-type", "unexpected-empty-domain",
+                    "unexpected-empty-row", "unexpected-empty-batch", "unexpected-empty-row-count", "unexpected-empty-null-count",
+                    "missing-populated-domain", "wrong-populated-domain"}
+                if (oracle.get("ok") is not True or oracle.get("valid_examples") != 2
+                        or not isinstance(oracle.get("refused_examples"), list)
+                        or len(oracle["refused_examples"]) != 10 or set(oracle["refused_examples"]) != expected_refusals):
+                    raise ValueError("Corrected enum oracle regression did not check every required negative observation")
                 provider = CONSUMER.verify_providers(folder / "server-classes.log", server_jars, server_paths, SERVER_CLASSES)
-                source_jars = [self.output / row["file"] for _, row in CONSUMER.ordered_items(graphs[role])]
+                source_jars = [evidence / row["file"] for _, row in CONSUMER.ordered_items(graphs[role])]
                 expected_classes = provider_class_hashes(source_jars, (*CONSUMER.PROVIDERS, "org.duckdb.DuckDBDriver"))
                 for name in (MAIN, "pro.surpin.data.arrowflight.server.adapters.FlightSqlProducer",
                              "pro.surpin.data.arrowflight.server.adapters.DuckDbAdapter"):
-                    expected_classes[name] = BASE.digest(self.build_root / role / "flight-server/target/classes" /
-                                                        (name.replace(".", "/") + ".class"))
+                    expected_classes[name] = classes[role]["flight-server/target/classes/" + name.replace(".", "/") + ".class"]
                 if any(provider[name]["class_sha256"] != expected_classes[name] for name in SERVER_CLASSES):
                     raise ValueError("Actual packaged server loaded different critical reviewed or compiled class bytes")
                 BASE.save(folder / "actual-server-providers.json", provider)
-                client_paths = {path: "/proof/" + str(path.relative_to(self.output)) for path in cp_jars}
+                client_paths = {path: guest_root + "/" + str(path.relative_to(evidence)) for path in cp_jars}
                 client_providers = CONSUMER.verify_providers(self.output / "runtime" / (label + "-client-classes.log"),
                                                              cp_jars, client_paths, CONSUMER.PROVIDERS[:2])
                 declared_client = summary.get("client_providers", {})
@@ -872,31 +910,10 @@ class ServerProof(CONSUMER.ConsumerProof):
                 native_roles = normalized_roles
                 if file_inventory(data) != data_before:
                     raise ValueError("Shared deterministic dataset changed between network checks")
-        if file_inventory(self.output / "input") != immutable_inputs:
-            raise ValueError("Immutable selected proof input changed")
-        for role in ROLES:
-            if BASE.digest(packages[role]) != BASE.digest(self.build_root / role / "flight-server/target/arrow-flight-server-1.0.0-shaded.jar"):
-                raise ValueError("Actual retained server package changed after build")
-            if archive_hashes(packages[role]) != json.loads((packages[role].parent / "package-entries.json").read_text()):
-                raise ValueError("Selected packaged class or resource changed after execution")
-            if any(BASE.digest(packages[role].parent / "libs" / row["filename"]) != row["sha256"] for row in libs[role].values()):
-                raise ValueError("Selected provided library changed after execution")
-            inventory = json.loads((self.output / "models" / (role + "-source.json")).read_text())["after"]
-            if any(BASE.digest(self.build_root / role / name) != expected for name, expected in inventory.items()):
-                raise ValueError("Tracked local build input changed during execution")
-        if any(BASE.digest(self.output / row["file"]) != row["sha256"] for graph in [original, *graphs.values()] for row in graph.values()):
-            raise ValueError("Selected external dependency changed after resolution")
-        self.snapshot("after")
-        BASE.save(self.output / "result.json", {"ok": True, "scope": "isolated actual server package and loopback Flight SQL correctness",
-             "benchmark_run": False, "sdk_recompiled": False, "server_source": CONSUMER.SERVER,
-             "consumer_model_ready": True, "server_integrated": False, "isolated_package_tested": True,
-             "network_transport_tested": True, "distribution_ready": False, "variants": list(ROLES),
-             "network_launches": len(outcomes), "cases_per_launch": len(policy["cases"]),
-             "focused_tests": sum(SUITES.values()), "external_runtime_jars": len(original),
-             "package_entries": equivalent["entries"], "native_sha256": expected_native,
-             "mapped_libstdcxx_sha256": native_runtime, "image_id": self.image_id,
-             "native_roles": native_roles,
-             "image_ref": self.pins["image"], "java_runtime": self.pins["java_runtime"]})
+        if any(BASE.digest(evidence / row["file"]) != row["sha256"] for graph in [original, *graphs.values()] for row in graph.values()):
+            raise ValueError("Selected external dependency changed during network execution")
+        return {"network_launches": len(outcomes), "native_sha256": expected_native,
+                "mapped_libstdcxx_sha256": native_runtime, "native_roles": native_roles}
 
 
 def main():

@@ -1,0 +1,20 @@
+{
+  "approved_for_network_replay": true,
+  "source": {
+    "run": 46837812151,
+    "artifact": 15582398781,
+    "attempt": 1,
+    "sha": "30e51b14bd937d36a8da3a4137a331253d0d6bfe",
+    "bytes": 963431081,
+    "sha256": "24e3c52c7bec1a2ec1e3cee14b6b7ce553147556ab50c6b953a5dd6c597771b3"
+  },
+  "independent_audit_sha256": "0a15cef636b93ea8222a1de885bc52535e078d11e6ac5a7e5a652a42f6e13462",
+  "packages": {
+    "control": "8f65d8c31ad3cdc80250e0b71ef6dcacd2f13640ee01dbdeada90a7ffd399ed0",
+    "patched": "a24fc5a816a5da8667055244e74989e1e5a5e755b43f664164a4aef5b5d89d65"
+  },
+  "server_source": "fcb8fd28b8a8e532371246fe3adaa19f29a93363",
+  "benchmark_allowed": false,
+  "distribution_ready": false,
+  "scope": "Exact previously built package bytes and previous sixteen focused-test XML methods only; corrected fixture and four complete network launches still required"
+}

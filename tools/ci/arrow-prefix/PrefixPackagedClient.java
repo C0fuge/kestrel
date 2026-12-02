@@ -42,7 +42,9 @@ import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.dictionary.Dictionary;
 import org.apache.arrow.vector.dictionary.DictionaryProvider;
 import org.apache.arrow.vector.types.pojo.ArrowType;
+import org.apache.arrow.vector.types.pojo.DictionaryEncoding;
 import org.apache.arrow.vector.types.pojo.Field;
+import org.apache.arrow.vector.types.pojo.FieldType;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.arrow.vector.util.DictionaryUtility;
 import org.apache.arrow.vector.util.Text;
@@ -313,6 +315,7 @@ public final class PrefixPackagedClient {
      * @throws Exception on any failed case
      */
     private void runCases() throws Exception {
+        enumOracleRegression();
         check(CASES.get(0), this::types);
         check(CASES.get(1), this::empty);
         check(CASES.get(2), this::multibatch);
@@ -463,13 +466,99 @@ public final class PrefixPackagedClient {
                 : "SELECT CASE i WHEN 0 THEN 'a' WHEN 1 THEN 'b' ELSE NULL END::ENUM('a','b') AS e"
                 + " FROM range(3) t(i) ORDER BY i";
         Answer answer = statement(name, query, complete, false, null);
-        require(answer.encoded(), "Encoded enum dictionary metadata is missing");
+        checkEnumAnswer(answer, empty);
+        return evidence(answer);
+    }
+
+    /**
+     * Checks the pinned empty-stream dictionary and the literal populated enum domain.
+     *
+     * @param answer independent consumed observations
+     * @param empty whether no rows were requested
+     */
+    private static void checkEnumAnswer(Answer answer, boolean empty) {
+        require(answer.encoded() && answer.schema().getFields().size() == 1,
+                "Encoded enum schema is missing");
+        Field field = answer.schema().getFields().get(0);
+        require(field.getName().equals("e") && field.isNullable()
+                && field.getType().equals(ArrowType.Utf8.INSTANCE) && field.getChildren().isEmpty()
+                && field.getDictionary() != null
+                && field.getDictionary().getIndexType().equals(new ArrowType.Int(8, false)),
+                "Enum value/index schema differs");
         List<List<Object>> expected = empty ? List.of()
                 : Arrays.asList(List.of("a"), List.of("b"), Collections.singletonList(null));
-        require(answer.rows().equals(expected), "Enum label/null values differ");
-        require(answer.dictionaries().size() == 1 && answer.dictionaries().get(0).get("values")
-                .equals(List.of("a", "b")), "Enum domain dictionary differs");
-        return evidence(answer);
+        require(answer.rows().equals(expected) && answer.rowCount() == expected.size()
+                && answer.nulls() == (empty ? 0 : 1) && (empty ? answer.batches() == 0 : answer.batches() > 0),
+                "Enum label/null or row/batch counts differ");
+        require(answer.dictionaries().size() == 1, "Enum provider dictionary count differs");
+        Map<String, Object> dictionary = answer.dictionaries().get(0);
+        List<String> domain = empty ? List.of() : List.of("a", "b");
+        require(dictionary.get("id").equals(field.getDictionary().getId())
+                && dictionary.get("value_type").equals(ArrowType.Utf8.INSTANCE.toString())
+                && dictionary.get("value_count").equals(domain.size())
+                && dictionary.get("values").equals(domain), "Enum domain dictionary differs");
+    }
+
+    /**
+     * Exercises the live enum oracle with valid observations and independent invalid examples.
+     *
+     * @throws Exception on an oracle or evidence failure
+     */
+    private void enumOracleRegression() throws Exception {
+        Schema schema = new Schema(List.of(new Field("e", new FieldType(true, ArrowType.Utf8.INSTANCE,
+                new DictionaryEncoding(0, false, new ArrowType.Int(8, false)), null), List.of())));
+        List<Map<String, Object>> emptyDictionary = List.of(map("id", 0L, "value_type", "Utf8",
+                "value_count", 0, "values", List.of()));
+        List<Map<String, Object>> populatedDictionary = List.of(map("id", 0L, "value_type", "Utf8",
+                "value_count", 2, "values", List.of("a", "b")));
+        List<List<Object>> populatedRows = Arrays.asList(List.of("a"), List.of("b"), Collections.singletonList(null));
+        Answer empty = new Answer(schema, List.of(), 0, 0, 0, 0, List.of(), emptyDictionary, true);
+        Answer populated = new Answer(schema, populatedRows, 1, 3, 0, 1, List.of(), populatedDictionary, true);
+        checkEnumAnswer(empty, true);
+        checkEnumAnswer(populated, false);
+        List<Answer> invalidEmpty = List.of(
+                new Answer(schema, List.of(), 0, 0, 0, 0, List.of(), List.of(), true),
+                new Answer(new Schema(List.of(Field.nullable("e", ArrowType.Utf8.INSTANCE))), List.of(),
+                        0, 0, 0, 0, List.of(), emptyDictionary, true),
+                new Answer(schema, List.of(), 0, 0, 0, 0, List.of(), List.of(map("id", 0L,
+                        "value_type", "Int", "value_count", 0, "values", List.of())), true),
+                new Answer(schema, List.of(), 0, 0, 0, 0, List.of(), populatedDictionary, true),
+                new Answer(schema, List.of(List.of("a")), 1, 1, 0, 0, List.of(), emptyDictionary, true),
+                new Answer(schema, List.of(), 1, 0, 0, 0, List.of(), emptyDictionary, true),
+                new Answer(schema, List.of(), 0, 1, 0, 0, List.of(), emptyDictionary, true),
+                new Answer(schema, List.of(), 0, 0, 0, 1, List.of(), emptyDictionary, true));
+        List<String> refused = new ArrayList<>();
+        List<String> names = List.of("missing-provider", "missing-encoding", "wrong-value-type",
+                "unexpected-empty-domain", "unexpected-empty-row", "unexpected-empty-batch",
+                "unexpected-empty-row-count", "unexpected-empty-null-count");
+        for (int index = 0; index < invalidEmpty.size(); index++) {
+            refusesEnumAnswer(invalidEmpty.get(index), true);
+            refused.add(names.get(index));
+        }
+        refusesEnumAnswer(new Answer(schema, populatedRows, 1, 3, 0, 1, List.of(), emptyDictionary, true), false);
+        refused.add("missing-populated-domain");
+        refusesEnumAnswer(new Answer(schema, populatedRows, 1, 3, 0, 1, List.of(), List.of(map("id", 0L,
+                "value_type", "Utf8", "value_count", 2, "values", List.of("b", "a"))), true), false);
+        refused.add("wrong-populated-domain");
+        save(output.resolve("enum-oracle-regression.json"), map("ok", true, "valid_examples", 2,
+                "refused_examples", refused, "oracle", "same checkEnumAnswer used by actual network cases",
+                "scope", "Pure independent observations; actual network cases remain required"));
+    }
+
+    /**
+     * Requires rejection of one invalid enum observation by the live oracle.
+     *
+     * @param answer invalid observations
+     * @param empty whether the query is empty
+     */
+    private static void refusesEnumAnswer(Answer answer, boolean empty) {
+        boolean refused = false;
+        try {
+            checkEnumAnswer(answer, empty);
+        } catch (AssertionError expected) {
+            refused = true;
+        }
+        require(refused, "Enum oracle accepted an invalid regression observation");
     }
 
     /**
@@ -590,7 +679,7 @@ public final class PrefixPackagedClient {
         List<Map<String, Object>> metadata = new ArrayList<>();
         long count = 0, checksum = 0, nulls = 0;
         int batches = 0;
-        Schema messageSchema;
+        Answer answer;
         List<Map<String, Object>> dictionaries;
         boolean encoded;
         try (BufferedWriter transcript = Files.newBufferedWriter(output.resolve("transcripts").resolve(name + ".jsonl"),
@@ -627,11 +716,13 @@ public final class PrefixPackagedClient {
             encoded = containsDictionary(memory.getFields());
             dictionaries = dictionaries(memory.getFields(), stream.getDictionaryProvider());
             Set<Long> ids = new HashSet<>();
-            messageSchema = new Schema(memory.getFields().stream().map(field -> DictionaryUtility.toMessageFormat(
+            Schema messageSchema = new Schema(memory.getFields().stream().map(field -> DictionaryUtility.toMessageFormat(
                     field, stream.getDictionaryProvider(), ids)).toList(), memory.getCustomMetadata());
+            answer = new Answer(messageSchema, rows, batches, count, checksum, nulls, metadata, dictionaries, encoded);
+            save(output.resolve("transcripts").resolve(name + "-answer.json"), evidence(answer));
             require(info.getSchema().equals(messageSchema), "FlightInfo and actual stream schema differ: " + name);
         }
-        return new Answer(messageSchema, rows, batches, count, checksum, nulls, metadata, dictionaries, encoded);
+        return answer;
     }
 
     /**
@@ -763,6 +854,8 @@ public final class PrefixPackagedClient {
                     values.add(plain(dictionary.getVector().getObject(index)));
                 }
                 result.add(map("id", field.getDictionary().getId(), "values", values,
+                        "value_type", dictionary.getVector().getField().getType().toString(),
+                        "value_count", dictionary.getVector().getValueCount(),
                         "value_schema", dictionary.getVector().getField().toString()));
             }
             collectDictionaries(field.getChildren(), provider, ids, result);
