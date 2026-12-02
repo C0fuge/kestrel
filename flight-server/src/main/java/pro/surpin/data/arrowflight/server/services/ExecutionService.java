@@ -231,6 +231,32 @@ public final class ExecutionService implements AutoCloseable {
     }
 
     /**
+     * Returns both schemas of a query prepared without parameter values.
+     *
+     * @param allocator Arrow buffer allocator
+     * @param query client SQL
+     * @return result and parameter schemas over one expanded query and views snapshot
+     * @throws IllegalArgumentException when the query is refused or DuckDB rejects it
+     */
+    public DuckDbAdapter.PreparedSchemas completePreparedSchemas(BufferAllocator allocator, String query) {
+        try {
+            String sql = catalogViews.arrowStreams(
+                    catalogViews.timeTravel(catalogViews.catalogViews(query).sql(), true), null);
+            return duckDbAdapter.describePreparedSchemas(allocator, sql, catalogViews.current());
+        } catch (IllegalArgumentException | java.io.UncheckedIOException e) {
+            throw e;
+        } catch (Exception e) {
+            String message = String.valueOf(e.getMessage());
+            if (message.contains("Error: ")) {
+                unavailableCatalog(query, message, e);
+                throw new IllegalArgumentException(
+                        pro.surpin.data.arrowflight.server.duckdb.DuckDbErrors.errorLine(message), e);
+            }
+            throw new IllegalStateException("Unable to describe query: " + message, e);
+        }
+    }
+
+    /**
      * Streams the complete answer to a client's query, computed on this node over all files.
      *
      * @param allocator     Arrow buffer allocator

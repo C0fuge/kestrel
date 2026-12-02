@@ -158,15 +158,23 @@ public final class DuckDbAdapter implements AutoCloseable {
     private static final int PARSE_CHECK_CACHE_CAPACITY = 1024;
 
     /**
-     * What a query without values returns and takes, described over one views snapshot.
+     * The result and parameter schemas of a query prepared without values.
      *
-     * @param views snapshot the query was described over, compared by identity
      * @param result schema of the complete answer
      * @param parameters one field per parameter
      */
-    private record Description(pro.surpin.data.arrowflight.server.services.CatalogViews.Snapshot views,
-            org.apache.arrow.vector.types.pojo.Schema result,
+    public record PreparedSchemas(org.apache.arrow.vector.types.pojo.Schema result,
             org.apache.arrow.vector.types.pojo.Schema parameters) {
+    }
+
+    /**
+     * What a query without values returns and takes, described over one views snapshot.
+     *
+     * @param views snapshot the query was described over, compared by identity
+     * @param schemas result and parameter schemas
+     */
+    private record Description(pro.surpin.data.arrowflight.server.services.CatalogViews.Snapshot views,
+            PreparedSchemas schemas) {
     }
 
     /**
@@ -3290,15 +3298,36 @@ public final class DuckDbAdapter implements AutoCloseable {
             pro.surpin.data.arrowflight.server.services.CatalogViews.Snapshot views)
             throws Exception {
         if (parameters.isEmpty()) {
-            Description cached = cachedDescription(sql, views);
-            if (cached != null) {
-                checkSharedDescription(sql, views);
-                return cached.result();
-            }
+            return describePreparedSchemas(allocator, sql, views).result();
         }
         Session session = session();
         try {
             return describeComplete(session, allocator, sql, parameters, views);
+        } catch (Exception e) {
+            dropSessionIfInvalidated(session, e);
+            throw e;
+        }
+    }
+
+    /**
+     * Returns both schemas of a query prepared without parameter values.
+     *
+     * @param allocator Arrow buffer allocator
+     * @param sql client SQL
+     * @param views current view definitions
+     * @return result and parameter schemas
+     * @throws Exception on refusal or when DuckDB rejects the query
+     */
+    public PreparedSchemas describePreparedSchemas(BufferAllocator allocator, String sql,
+            pro.surpin.data.arrowflight.server.services.CatalogViews.Snapshot views) throws Exception {
+        Description cached = cachedDescription(sql, views);
+        if (cached != null) {
+            checkSharedDescription(sql, views);
+            return cached.schemas();
+        }
+        Session session = session();
+        try {
+            return describePreparedSchemas(session, allocator, sql, views);
         } catch (Exception e) {
             dropSessionIfInvalidated(session, e);
             throw e;
@@ -3324,17 +3353,36 @@ public final class DuckDbAdapter implements AutoCloseable {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             requireQuery(sql, ps);
             java.sql.ParameterMetaData parameterMetaData = ps.getParameterMetaData();
-            if (!parameters.isEmpty()) {
-                return describeBound(allocator, conn, sql, ps, parameterMetaData, parameters);
-            }
+            return describeBound(allocator, conn, sql, ps, parameterMetaData, parameters);
+        }
+    }
+
+    /**
+     * Describes both schemas of a query in one session without parameter values.
+     *
+     * @param session this thread's session
+     * @param allocator Arrow buffer allocator
+     * @param sql client SQL
+     * @param views current view definitions
+     * @return result and parameter schemas
+     * @throws Exception on refusal or when DuckDB rejects the query
+     */
+    private PreparedSchemas describePreparedSchemas(Session session, BufferAllocator allocator,
+            String sql, pro.surpin.data.arrowflight.server.services.CatalogViews.Snapshot views)
+            throws Exception {
+        Connection conn = describeConnection(session, sql, views);
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            requireQuery(sql, ps);
+            java.sql.ParameterMetaData parameterMetaData = ps.getParameterMetaData();
             // Read before the run: DuckDB closes a statement whose run failed.
             org.apache.arrow.vector.types.pojo.Schema parameterSchema =
                     QueryParameters.schema(parameterMetaData);
             describeRuns.incrementAndGet();
             org.apache.arrow.vector.types.pojo.Schema result =
-                    describeBound(allocator, conn, sql, ps, parameterMetaData, parameters);
-            cacheDescription(sql, new Description(views, result, parameterSchema));
-            return result;
+                    describeBound(allocator, conn, sql, ps, parameterMetaData, List.of());
+            PreparedSchemas schemas = new PreparedSchemas(result, parameterSchema);
+            cacheDescription(sql, new Description(views, schemas));
+            return schemas;
         }
     }
 
@@ -3524,7 +3572,7 @@ public final class DuckDbAdapter implements AutoCloseable {
         Description cached = cachedDescription(sql, views);
         if (cached != null) {
             checkSharedDescription(sql, views);
-            return cached.parameters();
+            return cached.schemas().parameters();
         }
         Session session = session();
         try {

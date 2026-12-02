@@ -766,7 +766,8 @@ class DecodedDictionaryResultsTest {
             var views = new CatalogViews.Snapshot(1, List.of(), List.of(), List.of());
             when(execution.completeSchema(eq(allocator), eq(sql), isNull()))
                     .thenAnswer(call -> adapter.describeComplete(allocator, sql, views));
-            when(execution.completeParameterSchema(sql)).thenReturn(new Schema(List.of()));
+            when(execution.completePreparedSchemas(allocator, sql))
+                    .thenAnswer(call -> adapter.describePreparedSchemas(allocator, sql, views));
             when(execution.resultSchema(allocator, sql)).thenAnswer(call -> adapter.describeSql(allocator, sql));
             when(execution.completeFromCopies(eq(sql), any())).thenReturn(new ExecutionService.CopiedQuery(sql, null));
             doAnswer(call -> {

@@ -1342,24 +1342,25 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
     }
 
     /**
-     * Describes the parameters of a client's query in complete-answer mode.
+     * Describes the result and parameters of a client's query in complete-answer mode.
      *
      * @param query client SQL
-     * @return one field per parameter
+     * @return result and parameter schemas
      * @throws FlightRuntimeException as {@link #completeSchemaFor(String)} does
      */
-    private Schema completeParameterSchemaFor(String query) {
-        return describeComplete(query, () -> executionService.completeParameterSchema(query));
+    private DuckDbAdapter.PreparedSchemas completePreparedSchemasFor(String query) {
+        return describeComplete(query, () -> executionService.completePreparedSchemas(allocator, query));
     }
 
     /**
      * Runs a describe call and maps its failures to Flight statuses.
      *
+     * @param <T> metadata returned by the describe call
      * @param query client SQL, for the log
      * @param describe the call
-     * @return its schema
+     * @return its metadata
      */
-    private Schema describeComplete(String query, java.util.function.Supplier<Schema> describe) {
+    private <T> T describeComplete(String query, java.util.function.Supplier<T> describe) {
         try {
             return describe.get();
         } catch (IllegalArgumentException e) {
@@ -1752,9 +1753,16 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
             String query = withSessionSchema(request.getQuery(), context);
             boolean complete = checkQuery(context == null ? null : context.peerIdentity(), query)
                     .restricted() || completeAnswer(context);
-            Schema arrowSchema = schemaForClient(complete ? completeSchemaFor(query) : schemaForQuery(query),
-                    context);
-            Schema parameterSchema = complete ? completeParameterSchemaFor(query) : new Schema(List.of());
+            Schema arrowSchema;
+            Schema parameterSchema;
+            if (complete) {
+                DuckDbAdapter.PreparedSchemas schemas = completePreparedSchemasFor(query);
+                arrowSchema = schemaForClient(schemas.result(), context);
+                parameterSchema = schemas.parameters();
+            } else {
+                arrowSchema = schemaForClient(schemaForQuery(query), context);
+                parameterSchema = new Schema(List.of());
+            }
             FlightSql.ActionCreatePreparedStatementResult result =
                     FlightSql.ActionCreatePreparedStatementResult.newBuilder()
                             .setPreparedStatementHandle(preparedHandle(query, parameterSchema))

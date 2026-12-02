@@ -76,8 +76,8 @@ class DecodedDictionaryBoundSchemaTest {
         var allocator = mock(BufferAllocator.class);
         var execution = mock(ExecutionService.class);
         Schema parameters = new Schema(List.of(Field.nullable("parameter", new ArrowType.Int(32, true))));
-        when(execution.completeSchema(allocator, SQL, null)).thenReturn(result());
-        when(execution.completeParameterSchema(SQL)).thenReturn(parameters);
+        when(execution.completePreparedSchemas(allocator, SQL))
+                .thenReturn(new DuckDbAdapter.PreparedSchemas(result(), parameters));
         @SuppressWarnings("unchecked")
         FlightProducer.StreamListener<Result> listener = mock(FlightProducer.StreamListener.class);
         try (var producer = new FlightSqlProducer(null, allocator, mock(MetadataService.class),

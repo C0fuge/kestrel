@@ -146,6 +146,18 @@ class ArrowStreamCompleteTest {
         assertTrue(catalog.scans.isEmpty());
     }
 
+    /** Describes result and parameters together without opening a catalog scan. */
+    @Test
+    void pairedDescriptionReadsNoStream() throws Exception {
+        var schemas = execution.completePreparedSchemas(allocator,
+                "SELECT a.id, b.p FROM s.t a JOIN s.t b ON a.id = b.id WHERE b.id = ?");
+        assertEquals("id", schemas.result().getFields().get(0).getName());
+        assertEquals(new org.apache.arrow.vector.types.pojo.ArrowType.Int(32, true),
+                schemas.result().getFields().get(1).getType());
+        assertEquals(1, schemas.parameters().getFields().size());
+        assertTrue(catalog.scans.isEmpty());
+    }
+
     @Test
     void aReferenceWithoutItsSchemaFailsInsteadOfReadingNothing() {
         // Stream tables have no view: an unqualified name is a missing table, not an empty one.

@@ -513,8 +513,10 @@ class FlightSqlProducerTest {
         Schema parameters = new Schema(List.of(Field.nullable("parameter_1", new ArrowType.Int(64, true))));
         when(executionService.completeSchema(allocator, plain, null)).thenReturn(schema);
         when(executionService.completeSchema(allocator, bound, null)).thenReturn(schema);
-        when(executionService.completeParameterSchema(plain)).thenReturn(new Schema(List.of()));
-        when(executionService.completeParameterSchema(bound)).thenReturn(parameters);
+        when(executionService.completePreparedSchemas(allocator, plain))
+                .thenReturn(new DuckDbAdapter.PreparedSchemas(schema, new Schema(List.of())));
+        when(executionService.completePreparedSchemas(allocator, bound))
+                .thenReturn(new DuckDbAdapter.PreparedSchemas(schema, parameters));
         when(queryPlanner.planComplete(anyString(), any())).thenReturn(new QueryPlan(List.of(), -1L, -1L));
         FlightSqlProducer producer = new FlightSqlProducer(
                 Location.forGrpcInsecure("localhost", 32010), allocator,
