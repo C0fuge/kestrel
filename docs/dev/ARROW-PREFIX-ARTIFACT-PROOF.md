@@ -23,8 +23,35 @@ length bytes cannot overflow int. Large headers never enter that addition. The r
 protobuf codec vector checks one-to-five-byte uint32 encodings without allocating
 giant bodies; this is not a claim that a multi-gigabyte Arrow batch was tested.
 
-The workflow downloads dependencies into a task-specific Maven repository, builds
-the outer class with Java 11 bytecode using a pinned Java 21 Maven image, and makes
+The first hosted attempt stopped before any wire tests: compiling the unmodified
+source with javac 21 and --release 11 changed the original six-class nest graph.
+The original SDK manifest declares Build-Jdk-Spec 17. The workflow now uses a
+pinned Temurin 17 compiler with --release 11 for both SDK variants, preserving the
+original bytecode target. The unchanged Maven image, fixture compiler and all three
+fixture runtime JVMs remain Java 21. Annotation processing is disabled explicitly.
+If the source-matched compiler major still changes any required graph or ABI, the
+proof refuses the artifact; it does not rewrite class metadata to pass a gate.
+
+The compiler is Eclipse Temurin GA 17.0.21.1+2 for Linux x64, downloaded only on the
+hosted runner from its official immutable release asset. The 193630735-byte archive
+has SHA-256 0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4.
+Its original release metadata is independently pinned by length and SHA-256.
+Both compressed archive and original metadata, download receipts, release fields,
+binary hashes and complete extracted-file inventory are retained as raw evidence.
+Extraction derives one actual root; it does not assume an unobserved archive-root
+name. It refuses escaping/ambiguous paths, special or sparse files, privileged
+permissions, link ancestors, dangling/cyclic links and links that escape after
+symlink expansion. Files are extracted in archive order with sanitized permissions;
+ownership and extended attributes are not applied. The limits are 10000 members,
+256 MiB per file and 1 GiB expanded payload. Download and extraction each have a
+180-second work bound. A Linux wall timer interrupts blocking compiler-download
+reads at the deadline; the download socket also has a separate 15-second timeout.
+The extracted compiler cache is task-specific, separate from raw evidence and
+mounted read-only at /compiler17. It never replaces the image's Java installation.
+Actual compiler version, release platform/vendor and executable hashes are checked
+before use inside the guest. The full compressed archive retains bundled notices.
+
+The workflow downloads dependencies into a task-specific Maven repository and makes
 two derived full JARs: recompiled unmodified control and patched. Every original
 JAR entry is preserved except ArrowMessage.class; an explicit proof-provenance
 entry is added. Original nested classes, manifests, module/native/platform/service
@@ -49,7 +76,10 @@ providers are refused.
 Java, javac, Maven and the fixture run only inside one dedicated GitHub-hosted
 container, limited to two CPUs, 6 GiB/no swap and 256 pids. No Docker socket,
 credentials or shared cache is mounted inside it. Cleanup is bound to the exact
-container ID, image and nonce. Commands, stdout/stderr/status, original artifacts,
+container ID, image and nonce. Docker's explicit not-found message is accepted with
+either prefix capitalization, including the first runner's lowercase spelling;
+the inspected target remains an exact, case-sensitive match. Daemon/network errors
+and messages for another target remain failures. Commands, stdout/stderr/status, original artifacts,
 sources/patches, full runtime dependencies, dependency/effective-POM evidence,
 class graphs, JDK/image and resource snapshots, wire outputs, failure and
 exit/OOM/removal records are retained and SHA-sealed. Optional kernel counters

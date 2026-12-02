@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Build an isolated dependency artifact and compare real Arrow wire/lifetime fixtures."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import runpy
 import shutil
+import signal
 import struct
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.request
 import urllib.parse
@@ -40,9 +44,190 @@ def save(path, data):
 
 def absent(code, stdout, stderr, target):
     """Accept only Docker's explicit not-found response for the exact inspected identity."""
-    messages = {f"Error: No such object: {target}", f"Error: No such container: {target}",
-                f"Error response from daemon: No such container: {target}"}
-    return code == 1 and stdout.strip() in ("", "[]") and stderr.strip() in messages
+    prefixes = {"error: no such object: ", "error: no such container: ",
+                "error response from daemon: no such container: "}
+    text = stderr.strip()
+    return (code == 1 and stdout.strip() in ("", "[]") and bool(target)
+            and text.endswith(target) and text[:-len(target)].casefold() in prefixes)
+
+
+@contextmanager
+def download_wall_bound(seconds):
+    """Interrupt even a trickling blocking HTTP read in the hosted Linux main process."""
+    previous = signal.getsignal(signal.SIGALRM)
+    if seconds <= 0 or any(signal.getitimer(signal.ITIMER_REAL)):
+        raise ValueError("Download needs a positive bound and an unused wall timer")
+    def expired(signum, frame):
+        raise TimeoutError("Compiler download exceeded its wall-clock bound")
+    signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def streamed_download(metadata, target, receipt, maximum, seconds):
+    """Retain a bounded streamed official input and its actual verification outcome."""
+    expected_size = metadata["bytes"]
+    if not 0 < expected_size <= maximum:
+        raise ValueError("Pinned compiler input exceeds the download bound")
+    started, actual, hasher = time.monotonic(), 0, hashlib.sha256()
+    result = {"url": metadata["url"], "expected_bytes": expected_size,
+              "expected_sha256": metadata["sha256"], "verified": False}
+    try:
+        with download_wall_bound(seconds), Path(target).open("xb") as output, \
+                urllib.request.urlopen(metadata["url"], timeout=15) as response:
+            result["http_status"] = response.status
+            while True:
+                if time.monotonic() - started > seconds:
+                    raise TimeoutError("Compiler download exceeded its wall-clock bound")
+                chunk = response.read(min(1024**2, expected_size - actual + 1))
+                if not chunk:
+                    break
+                output.write(chunk)
+                hasher.update(chunk)
+                actual += len(chunk)
+                if actual > expected_size or actual > maximum:
+                    raise ValueError("Compiler input exceeds its pinned length")
+        if actual != expected_size or hasher.hexdigest() != metadata["sha256"]:
+            raise ValueError("Compiler input length or SHA-256 differs")
+        result["verified"] = True
+    except Exception as error:
+        result.update(error_type=type(error).__name__, error=str(error))
+        raise
+    finally:
+        result.update(bytes=actual, sha256=hasher.hexdigest(),
+                      elapsed_seconds=time.monotonic() - started,
+                      socket_timeout_seconds=15, wall_limit_seconds=seconds)
+        save(receipt, result)
+
+
+def extract_compiler(archive_path, destination, inventory_path, limits):
+    """Extract one bounded archive root without trusting tar paths, owners, links or modes."""
+    started = time.monotonic()
+    records, installed = {}, []
+    inventory = {"ok": False, "root": None, "payload_bytes": 0, "files": installed}
+    def bounded():
+        if time.monotonic() - started > limits["extract_seconds"]:
+            raise TimeoutError("Compiler extraction exceeded its bound")
+    try:
+        with tarfile.open(archive_path, "r:gz") as archive:
+            for member in archive:
+                bounded()
+                path = PurePosixPath(member.name)
+                if (path.is_absolute() or not path.parts or ".." in path.parts
+                        or "\\" in member.name or any(ord(char) < 32 for char in member.name)
+                        or str(path) in records or member.issparse()
+                        or member.mode & 0o7000
+                        or not (member.isdir() or member.isfile() or member.issym() or member.islnk())):
+                    raise ValueError("Unsafe compiler archive path/type/permissions")
+                if len(records) >= limits["max_members"]:
+                    raise ValueError("Too many compiler archive members")
+                if member.size < 0 or member.size > limits["max_member_bytes"]:
+                    raise ValueError("Compiler member exceeds size bound")
+                if not member.isfile() and member.size != 0:
+                    raise ValueError("Non-file compiler member has payload bytes")
+                if member.isfile():
+                    inventory["payload_bytes"] += member.size
+                if inventory["payload_bytes"] > limits["max_payload_bytes"]:
+                    raise ValueError("Compiler expanded payload exceeds bound")
+                records[str(path)] = member
+            roots = {PurePosixPath(name).parts[0] for name in records}
+            if len(roots) != 1:
+                raise ValueError("Compiler archive must have exactly one top-level root")
+            root = roots.pop()
+            inventory["root"] = root
+            if root in records and not records[root].isdir():
+                raise ValueError("Compiler archive root must be a directory")
+            links = {name for name, info in records.items() if info.issym() or info.islnk()}
+            targets = {}
+            for name, info in records.items():
+                bounded()
+                if any(str(parent) in links for parent in PurePosixPath(name).parents):
+                    raise ValueError("Compiler member would traverse an archive link")
+                if info.issym() or info.islnk():
+                    link = PurePosixPath(info.linkname)
+                    if (link.is_absolute() or not link.parts or "\\" in info.linkname
+                            or any(ord(char) < 32 for char in info.linkname)):
+                        raise ValueError("Unsafe compiler archive link")
+                    combined = (PurePosixPath(name).parent / link) if info.issym() else link
+                    target = PurePosixPath(posixpath.normpath(str(combined)))
+                    if target.is_absolute() or not target.parts or target.parts[0] != root or ".." in target.parts:
+                        raise ValueError("Compiler link escapes its root")
+                    if info.islnk() and (str(target) not in records or not records[str(target)].isfile()):
+                        raise ValueError("Compiler hard link must target a regular archive member")
+                    targets[name] = str(target)
+            destination.mkdir(parents=True, exist_ok=False)
+            hashes = {}
+            # Archive order keeps the second gzip pass sequential rather than repeatedly seeking.
+            for name, info in records.items():
+                bounded()
+                if info.issym() or info.islnk():
+                    continue
+                target = destination / name
+                row = {"path": name, "archive_mode": oct(info.mode), "bytes": info.size,
+                       "type": "directory" if info.isdir() else "file"}
+                installed.append(row)
+                if info.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    target.chmod(0o755)
+                    row["installed_mode"] = "0o755"
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                hasher, written = hashlib.sha256(), 0
+                with archive.extractfile(info) as source, target.open("xb") as output:
+                    while True:
+                        bounded()
+                        chunk = source.read(1024**2)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+                        hasher.update(chunk)
+                        written += len(chunk)
+                        row["written_bytes"] = written
+                        if written > info.size:
+                            raise ValueError("Compiler extraction exceeded member length")
+                if written != info.size:
+                    raise ValueError("Compiler member length differs")
+                mode = 0o755 if info.mode & 0o111 else 0o644
+                target.chmod(mode)
+                hashes[name] = hasher.hexdigest()
+                row.update(sha256=hasher.hexdigest(), installed_mode=oct(mode))
+            for name in sorted(links):
+                bounded()
+                info, target = records[name], destination / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if info.issym():
+                    target.symlink_to(info.linkname)
+                else:
+                    os.link(destination / targets[name], target)
+                row = {"path": name, "type": "symlink" if info.issym() else "hardlink",
+                       "target": info.linkname, "normalized_target": targets[name],
+                       "archive_mode": oct(info.mode)}
+                if info.islnk():
+                    row["sha256"] = hashes[targets[name]]
+                installed.append(row)
+            actual_root = (destination / root).resolve(strict=True)
+            resolved_links = {}
+            for name in sorted(links):
+                bounded()
+                try:
+                    resolved = (destination / name).resolve(strict=True)
+                except (OSError, RuntimeError) as error:
+                    raise ValueError("Compiler link is dangling or cyclic") from error
+                if not resolved.is_relative_to(actual_root):
+                    raise ValueError("Compiler link resolves outside the actual archive root")
+                resolved_links[name] = str(resolved.relative_to(actual_root))
+            inventory.update(ok=True, member_count=len(records), resolved_links=resolved_links)
+            return destination / root
+    except Exception as error:
+        inventory.update(error_type=type(error).__name__, error=str(error))
+        raise
+    finally:
+        inventory["elapsed_seconds"] = time.monotonic() - started
+        save(inventory_path, inventory)
 
 
 def entries(path, reject_signed=False):
@@ -317,6 +502,48 @@ class Proof:
             self.run("snapshot-" + edge, ["docker", "exec", self.container, "sh", "-c", command],
                      required=False)
 
+    def compiler(self):
+        """Prepare a pinned JDK17 compiler in a separate hosted-only, read-only guest mount."""
+        selected, output = self.pins["compiler_jdk17"], self.output
+        self.compiler_cache = output.parent / ("prefix-jdk17-" + self.nonce)
+        SYSTEM["save_host_snapshot"](output / "system-host-compiler-before.json", output)
+        streamed_download(selected["metadata"], output / "input/compiler17-metadata.json",
+                          output / "compiler17-metadata-download.json", 1024**2,
+                          min(60, max(1, self.deadline - time.monotonic())))
+        package = selected["archive"]
+        if Path(package["name"]).name != package["name"] or not package["name"].endswith(".tar.gz"):
+            raise ValueError("Unsafe pinned compiler archive name")
+        archive = output / "input" / package["name"]
+        streamed_download(package, archive, output / "compiler17-archive-download.json",
+                          selected["max_archive_bytes"],
+                          min(selected["download_seconds"], max(1, self.deadline - time.monotonic())))
+        limits = {**selected, "extract_seconds": min(selected["extract_seconds"],
+                   max(1, self.deadline - time.monotonic()))}
+        self.compiler_home = extract_compiler(archive, self.compiler_cache,
+                                             output / "compiler17-inventory.json", limits)
+        home = self.compiler_home.resolve(strict=True)
+        for name in ("bin/java", "bin/javac"):
+            executable = (home / name).resolve(strict=True)
+            if not executable.is_relative_to(home) or not executable.is_file() or not os.access(executable, os.X_OK):
+                raise ValueError("Compiler executable escapes its root or is not executable")
+        release = home / "release"
+        if release.stat().st_size > 64 * 1024:
+            raise ValueError("Compiler release metadata is excessive")
+        release_text = release.read_text()
+        properties = dict(re.findall(r'^([A-Z_0-9]+)="(.*)"$', release_text, re.M))
+        if (properties.get("JAVA_VERSION") != selected["java_version"]
+                or properties.get("JAVA_RUNTIME_VERSION") != selected["runtime_version"]
+                or properties.get("IMPLEMENTOR") != "Eclipse Adoptium"
+                or properties.get("OS_NAME") != "Linux"
+                or properties.get("OS_ARCH") not in ("x86_64", "amd64")):
+            raise ValueError("Extracted compiler release/version/platform differs")
+        (output / "compiler17-release.txt").write_text(release_text)
+        save(output / "compiler17-identity.json",
+             {"release": selected["release"], "release_properties": properties,
+              "bin_java_sha256": digest(home / "bin/java"), "bin_javac_sha256": digest(home / "bin/javac"),
+              "guest_mount": "/compiler17", "mount_read_only": True, "executed_on_host": False})
+        SYSTEM["save_host_snapshot"](output / "system-host-compiler-after.json", output)
+
     def cleanup(self, report_name="cleanup.json"):
         """Stop and remove only the nonce/image/ID-bound guest and prove the final state."""
         self.deadline = max(self.deadline, time.monotonic() + 120)
@@ -378,6 +605,14 @@ class Proof:
         outer_graph = graph(original_entries[OUTER])
         if outer_graph["major"] != pins["class_major"] or pins["class_major"] != 55:
             raise ValueError("Published original bytecode target differs")
+        manifest = original_entries["META-INF/MANIFEST.MF"].decode()
+        build_jdk = re.findall(r"^Build-Jdk-Spec:\s*(\S+)\s*$", manifest, re.M)
+        if build_jdk != [pins["compiler_jdk17"]["manifest_build_jdk_spec"]]:
+            raise ValueError("Original SDK compiler major differs from its manifest pin")
+        save(output / "original-class-graphs.json",
+             {name: {"sha256": hashlib.sha256(body).hexdigest(), "graph": graph(body)}
+              for name, body in original_entries.items()
+              if name.startswith("org/apache/arrow/flight/ArrowMessage") and name.endswith(".class")})
         sources = entries(output / "input/flight-core-19.0.0-sources.jar")
         source = sources["org/apache/arrow/flight/ArrowMessage.java"]
         patched = apply_exact(source, output / "input/ArrowMessage.patch", pins["source_sha256"],
@@ -385,6 +620,7 @@ class Proof:
         for label, content in (("control", source), ("patched", patched)):
             (output / "source" / label).mkdir()
             (output / "source" / label / "ArrowMessage.java").write_bytes(content)
+        self.compiler()
         self.run("docker-version", ["docker", "version"])
         self.run("pull", ["docker", "pull", pins["image"]], timeout=180)
         _, image = self.run("image", ["docker", "image", "inspect", "--format",
@@ -403,6 +639,7 @@ class Proof:
             "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", "MAVEN_CONFIG=/m2",
             "-e", "JAVA_TOOL_OPTIONS=-Xmx2g -Duser.home=/tmp",
             "-v", str(output) + ":/proof", "-v", str(self.cache) + ":/m2",
+            "-v", str(self.compiler_home) + ":/compiler17:ro",
             pins["image"], "sh", "-c", 'trap "exit 0" TERM INT; while :; do sleep 1 & wait $!; done'])
         self.container = identity.strip()
         if not re.fullmatch(r"[a-f0-9]{64}", self.container):
@@ -420,6 +657,13 @@ class Proof:
         self.guest("java-version", ["java", "-version"])
         if pins["java_runtime"] not in self.last_stderr:
             raise ValueError("Pinned Java runtime differs")
+        version = self.guest("compiler17-java-version", ["/compiler17/bin/java", "-version"])
+        if pins["compiler_jdk17"]["runtime_version"] not in version + self.last_stderr:
+            raise ValueError("Actual compiler JDK runtime differs")
+        version = self.guest("compiler17-javac-version", ["/compiler17/bin/javac", "-version"])
+        if not re.search(r"^" + re.escape(pins["compiler_jdk17"]["javac_version"]) + r"\s*$",
+                         version + "\n" + self.last_stderr, re.M):
+            raise ValueError("Actual javac17 version differs")
         mvn = ["mvn", "-B", "-ntp", "-f", "/proof/input/proof-pom.xml", "-Dmaven.repo.local=/m2"]
         self.guest("resolve", [*mvn, "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies",
                               "-DincludeScope=runtime", "-DoutputDirectory=/proof/deps"], timeout=600)
@@ -446,18 +690,19 @@ class Proof:
             target.mkdir()
             parameter_flags = ["-parameters"] if any("MethodParameters" in member[3]
                                                      for member in outer_graph["methods"]) else []
-            self.guest("compile-" + label, ["javac", "-g", *parameter_flags, "--release", "11", "-sourcepath", "",
+            self.guest("compile-" + label, ["/compiler17/bin/javac", "-g", "-proc:none",
+                       *parameter_flags, "--release", "11", "-sourcepath", "",
                        "-classpath", cp, "-d", "/proof/compiled/" + label,
                        "/proof/source/" + label + "/ArrowMessage.java"])
             compiled = {str(path.relative_to(target)): path.read_bytes() for path in target.rglob("*.class")}
+            save(output / ("compiled-graph-" + label + ".json"),
+                 {name: {"sha256": hashlib.sha256(body).hexdigest(), "graph": graph(body)}
+                  for name, body in sorted(compiled.items())})
             if compiled.keys() != original_classes:
                 raise ValueError("Recompiled nest class inventory differs")
             for entry in original_classes:
                 if graph(compiled[entry]) != graph(original_entries[entry]):
                     raise ValueError("Class target/ABI/nest graph differs: " + entry)
-            save(output / ("compiled-graph-" + label + ".json"),
-                 {name: {"sha256": hashlib.sha256(body).hexdigest(), "graph": graph(body)}
-                  for name, body in sorted(compiled.items())})
             jar = output / "artifacts" / (label + ".jar")
             generated[label] = derive(original, jar, compiled[OUTER],
                 {"scope": "experimental artifact/correctness proof only; not a published GAV",
@@ -476,7 +721,7 @@ class Proof:
             (output / ("abi-" + label + ".txt")).write_text(text)
         if len({(output / ("abi-" + label + ".txt")).read_text() for label in ("original", "control", "patched")}) != 1:
             raise ValueError("javap outer ABI differs")
-        self.guest("compile-fixture", ["javac", "--release", "21", "-classpath", cp, "-d",
+        self.guest("compile-fixture", ["javac", "-proc:none", "--release", "21", "-classpath", cp, "-d",
                    "/proof/fixture-classes", "/proof/input/PrefixWireProof.java"])
         if (output / "fixture-classes" / OUTER).exists():
             raise ValueError("Fixture compile unexpectedly shadows ArrowMessage")
@@ -513,7 +758,9 @@ class Proof:
              "variants": list(summaries), "case_count": len(cases[0]),
              "wire_files": len(wires["original"]), "wires": wires["original"],
              "image_id": self.image_id, "image_ref": pins["image"],
-             "java_runtime": pins["java_runtime"], "source_major": pins["class_major"]})
+             "java_runtime": pins["java_runtime"], "source_major": pins["class_major"],
+             "sdk_compiler_runtime": pins["compiler_jdk17"]["runtime_version"],
+             "sdk_compiler_archive_sha256": pins["compiler_jdk17"]["archive"]["sha256"]})
 
 
 def seal(output):

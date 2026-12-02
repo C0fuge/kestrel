@@ -27,5 +27,31 @@
     "sha256": "ae0459030b54a6f3058ad349aa01fc2edcbb2d4a84b73699675bbd125df2e96d"
   },
   "java_runtime": "21.0.12.1+1-LTS",
-  "fixture_inventory_sha256": "9c3d3de78fb78c5d498e91998da1e2f10491b466dfc047de2c059cfede4ef90e"
+  "fixture_inventory_sha256": "9c3d3de78fb78c5d498e91998da1e2f10491b466dfc047de2c059cfede4ef90e",
+  "compiler_jdk17": {
+    "release": "jdk-17.0.21.1+2",
+    "archive": {
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz",
+      "sha256": "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4",
+      "bytes": 193630735,
+      "name": "OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz",
+      "asset_id": 764919093,
+      "asset_digest": "sha256:0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
+    },
+    "metadata": {
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz.json",
+      "bytes": 29235,
+      "sha256": "14a5beae34c4f10212bde60ad9845f2f3ac75ece4d9a7c2f816864ba2b87b66e"
+    },
+    "java_version": "17.0.21.1",
+    "runtime_version": "17.0.21.1+2",
+    "javac_version": "javac 17.0.21.1",
+    "manifest_build_jdk_spec": "17",
+    "max_archive_bytes": 268435456,
+    "max_payload_bytes": 1073741824,
+    "max_member_bytes": 268435456,
+    "max_members": 10000,
+    "download_seconds": 180,
+    "extract_seconds": 180
+  }
 }
