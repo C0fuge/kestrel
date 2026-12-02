@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -68,14 +69,117 @@ public final class TimeTravelClause {
     enum Kind { WORD, QUOTED, STRING, NUMBER, DOT, MINUS, OTHER }
 
     /**
-     * One token of a SQL text.
-     *
-     * @param kind kind
-     * @param start offset of its first character
-     * @param end offset after its last character
-     * @param text its text
+     * One immutable token whose text is materialized when read.
      */
-    record Token(Kind kind, int start, int end, String text) {
+    static final class Token {
+
+        private final Kind kind;
+        private final int start;
+        private final int end;
+        private final String source;
+        private volatile String text;
+
+        /**
+         * Creates a token with already materialized text.
+         *
+         * @param kind kind
+         * @param start offset of its first character
+         * @param end offset after its last character
+         * @param text its text
+         */
+        Token(Kind kind, int start, int end, String text) {
+            this(kind, start, end, null, text);
+        }
+
+        /**
+         * Creates a token from a source span or materialized text.
+         *
+         * @param kind kind
+         * @param start offset of its first character
+         * @param end offset after its last character
+         * @param source source SQL, or null for materialized text
+         * @param text materialized text, or null for a source span
+         */
+        private Token(Kind kind, int start, int end, String source, String text) {
+            this.kind = kind;
+            this.start = start;
+            this.end = end;
+            this.source = source;
+            this.text = text;
+        }
+
+        /**
+         * Creates a token whose text is a span of its source SQL.
+         *
+         * @param source source SQL
+         * @param kind kind
+         * @param start offset of its first character
+         * @param end offset after its last character
+         * @return token
+         */
+        static Token span(String source, Kind kind, int start, int end) {
+            return new Token(kind, start, end, source, null);
+        }
+
+        /**
+         * Returns the token kind.
+         *
+         * @return kind
+         */
+        public Kind kind() {
+            return kind;
+        }
+
+        /**
+         * Returns the first character's offset.
+         *
+         * @return start offset
+         */
+        public int start() {
+            return start;
+        }
+
+        /**
+         * Returns the offset after the last character.
+         *
+         * @return end offset
+         */
+        public int end() {
+            return end;
+        }
+
+        /**
+         * Returns the text, memoizing a source span for later reads.
+         *
+         * @return text
+         */
+        public String text() {
+            String value = text;
+            if (value == null && source != null) {
+                value = source.substring(start, end);
+                text = value;
+            }
+            return value;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return this == other || other instanceof Token token && kind == token.kind
+                    && start == token.start && end == token.end && Objects.equals(text(), token.text());
+        }
+
+        @Override
+        public int hashCode() {
+            int hash = Objects.hashCode(kind);
+            hash = 31 * hash + start;
+            hash = 31 * hash + end;
+            return 31 * hash + Objects.hashCode(text());
+        }
+
+        @Override
+        public String toString() {
+            return "Token[kind=" + kind + ", start=" + start + ", end=" + end + ", text=" + text() + "]";
+        }
     }
 
     private TimeTravelClause() {
@@ -353,14 +457,13 @@ public final class TimeTravelClause {
                     j++;
                 }
                 int end = Math.min(j + 1, n);
-                tokens.add(new Token(c == '\'' ? Kind.STRING : Kind.QUOTED, i, end,
-                        sql.substring(i, end)));
+                tokens.add(Token.span(sql, c == '\'' ? Kind.STRING : Kind.QUOTED, i, end));
                 i = end;
             } else if (c == '$' && dollarTag(sql, i) != null) {
                 String tag = dollarTag(sql, i);
                 int close = sql.indexOf(tag, i + tag.length());
                 int end = close < 0 ? n : close + tag.length();
-                tokens.add(new Token(Kind.OTHER, i, end, sql.substring(i, end)));
+                tokens.add(Token.span(sql, Kind.OTHER, i, end));
                 i = end;
             } else if (Character.isLetter(c) || c == '_') {
                 int j = i + 1;
@@ -368,7 +471,7 @@ public final class TimeTravelClause {
                         || sql.charAt(j) == '$')) {
                     j++;
                 }
-                tokens.add(new Token(Kind.WORD, i, j, sql.substring(i, j)));
+                tokens.add(Token.span(sql, Kind.WORD, i, j));
                 i = j;
             } else if (Character.isDigit(c)) {
                 int j = i + 1;
@@ -376,11 +479,11 @@ public final class TimeTravelClause {
                         || sql.charAt(j) == '.')) {
                     j++;
                 }
-                tokens.add(new Token(Kind.NUMBER, i, j, sql.substring(i, j)));
+                tokens.add(Token.span(sql, Kind.NUMBER, i, j));
                 i = j;
             } else {
                 Kind kind = c == '.' ? Kind.DOT : c == '-' ? Kind.MINUS : Kind.OTHER;
-                tokens.add(new Token(kind, i, i + 1, String.valueOf(c)));
+                tokens.add(Token.span(sql, kind, i, i + 1));
                 i++;
             }
         }
