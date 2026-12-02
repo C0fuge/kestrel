@@ -96,3 +96,31 @@ packaged-server hashes must be proved again. The fixture's normal OutputStream t
 copying/retaining behavior but does not establish gRPC fast buffer append:
 transport_fast_append_tested, consumer_model_ready, server_integrated and
 distribution_ready deliberately remain false here.
+
+## Retained hosted result
+
+[Run 46822613563](https://github.com/C0fuge/kestrel/actions/runs/46822613563),
+attempt 1, tested source `4cca98381a6d97f76f4eb66b56015b6575023c75` successfully.
+Artifact 15576731288 is 222478848 bytes with SHA-256
+`54d3ea9dddd15728c856efad1b094eb1c7a17b5732088b215b49854a5a2ae045`.
+Independent review verified all 417 sealed files, archive CRC and GitHub digest,
+the six collector hashes, compiler archive and actual runtime providers.
+
+All three variants passed 65 cases and emitted 58 complete wire outputs each:
+195 case executions and 174 full wire files, byte-identical across variants.
+Every case returned its allocator to zero. The unmodified control reproduced all
+six original class files byte-for-byte. The selected patched JAR changed only
+the outer ArrowMessage class and added proof provenance; original nested classes
+and every other upstream entry remained exact. Compilation and fixture execution
+used the verified JDK 17 and JDK 21 installations respectively.
+
+All 28 work/cleanup commands exited zero. The final inspect exited one with an
+exact-target not-found response, confirming removal of the owned container.
+Its main exit was zero and OOMKilled was false. The first failed attempt remains
+retained separately; its evidence was not replaced.
+
+This establishes the stated artifact/wire/lifetime scope only. The standalone
+fixture resolved gRPC 1.79.0 and mixed Netty 4.2.9/4.1.130 modules; the server
+manages gRPC 1.84.2 and Netty 4.2.19. A distinct frozen consumer model, server-mediated
+dependency equivalence and actual gRPC append/lifetime proof must precede any
+performance comparison. No benchmark or readiness promotion follows from this run.

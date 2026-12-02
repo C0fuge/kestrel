@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "case_count": 31,
+  "wire_case_count": 29,
+  "cases": [
+    {
+      "name": "append-enabled-empty",
+      "category": "append-probe",
+      "wire": true
+    },
+    {
+      "name": "append-disabled",
+      "category": "append-probe",
+      "wire": true
+    },
+    {
+      "name": "append-occupied",
+      "category": "append-probe",
+      "wire": true
+    },
+    {
+      "name": "record-base-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-empty-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-121-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-16377-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-small-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-large-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-empty-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-window-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-large-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-base-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-empty-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-121-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-16377-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-small-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-large-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-empty-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-window-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-large-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "dispose-before-flush-retaining",
+      "category": "lifetime",
+      "wire": false
+    },
+    {
+      "name": "reject-after-dispose-retaining",
+      "category": "lifetime",
+      "wire": false
+    },
+    {
+      "name": "consecutive-flush-retaining",
+      "category": "lifetime",
+      "wire": true
+    },
+    {
+      "name": "dictionary-base",
+      "category": "dictionary",
+      "wire": true
+    },
+    {
+      "name": "dictionary-delta",
+      "category": "dictionary",
+      "wire": true
+    },
+    {
+      "name": "schema-rich",
+      "category": "schema",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-null",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-empty",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-window",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-large",
+      "category": "metadata-only",
+      "wire": true
+    }
+  ],
+  "required_providers": [
+    "org.apache.arrow.flight.ArrowMessage",
+    "org.apache.arrow.flight.grpc.AddWritableBuffer",
+    "io.grpc.internal.MessageFramer",
+    "io.grpc.netty.NettyWritableBuffer",
+    "io.netty.buffer.ByteBuf",
+    "com.google.protobuf.CodedOutputStream"
+  ],
+  "source_artifacts": {
+    "grpc-core-1.84.2-sources.jar": {
+      "url": "https://repo.maven.apache.org/maven2/io/grpc/grpc-core/1.84.2/grpc-core-1.84.2-sources.jar",
+      "bytes": 308650,
+      "sha256": "8d6b44a0fb838dc5c4529a60905d7099158dee854386624a2e5df13286c23eea",
+      "source_entries": {
+        "io/grpc/internal/MessageFramer.java": "b0abebdb3c92c857c32fb5ef06b399a570bc2a69499cd6a9ebf405e10a4e9ad8",
+        "io/grpc/internal/StatsTraceContext.java": "d2c295a2477f3b5e4a1df14b74bf3bc2f2c09a2b9918570bf7109e8976ac9e65"
+      }
+    },
+    "grpc-netty-1.84.2-sources.jar": {
+      "url": "https://repo.maven.apache.org/maven2/io/grpc/grpc-netty/1.84.2/grpc-netty-1.84.2-sources.jar",
+      "bytes": 150260,
+      "sha256": "06527d5901286641e6686fc355d3589e9892dc5eb70a262a79a096c16598601e",
+      "source_entries": {
+        "io/grpc/netty/NettyWritableBuffer.java": "6252c85d32598d867d514430ec19661fdab7c5b91500e3587409d445833aa5ff",
+        "io/grpc/netty/NettyWritableBufferAllocator.java": "cb6063eaaa5ab136305e84db559fd1a2b617e73077343a8f4a4e1014b9a10c0e"
+      }
+    }
+  },
+  "scope": "Actual MessageFramer, Netty buffers and Arrow message ownership; no socket or packaged server. Append probes use separate literal non-FlightData payloads. Consecutive payloads are flushed between messages. Dispose and rejected-write cases retain incomplete bytes separately."
+}

@@ -1,0 +1,66 @@
+name: Arrow prefix consumer graph proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/arrow-prefix-proof-20261202]
+    paths: [.github/workflows/arrow-prefix-consumer-proof.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: arrow-prefix-consumer-proof-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  proof:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fcb8fd28b8a8e532371246fe3adaa19f29a93363
+          path: baseline-server
+          persist-credentials: false
+      - name: Validate consumer and provider refusal guards without runtime execution
+        run: python3 -m unittest discover -s tools/ci -p 'test_arrow_prefix_consumer_proof.py' -v
+      - name: Retain the exact previous proof and its GitHub receipts on the host
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/arrow-prefix-consumer-input"
+          gh api repos/C0fuge/kestrel/actions/runs/46822613563 > "$RUNNER_TEMP/arrow-prefix-consumer-input/run.json"
+          gh api repos/C0fuge/kestrel/actions/artifacts/15576731288 > "$RUNNER_TEMP/arrow-prefix-consumer-input/artifact.json"
+          gh api repos/C0fuge/kestrel/actions/artifacts/15576731288/zip > "$RUNNER_TEMP/arrow-prefix-consumer-input/upstream.zip"
+      - name: Prove frozen consumer models, actual external graphs and real gRPC framing
+        timeout-minutes: 30
+        run: >-
+          python3 tools/ci/arrow-prefix-consumer-proof.py
+          --output "$RUNNER_TEMP/arrow-prefix-consumer-proof"
+          --artifact "$RUNNER_TEMP/arrow-prefix-consumer-input/upstream.zip"
+          --server-source "$GITHUB_WORKSPACE/baseline-server"
+      - name: Finalize interrupted owned attempt without restarting work
+        if: always()
+        timeout-minutes: 3
+        run: >-
+          python3 tools/ci/arrow-prefix-consumer-proof.py --finalize-only
+          --output "$RUNNER_TEMP/arrow-prefix-consumer-proof"
+      - name: Retain original inputs, dependency models, complete frames and failure evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arrow-prefix-consumer-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/arrow-prefix-consumer-proof
+            ${{ runner.temp }}/arrow-prefix-consumer-input
+            ${{ runner.temp }}/arrow-prefix-consumer-proof-model-recovery
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
