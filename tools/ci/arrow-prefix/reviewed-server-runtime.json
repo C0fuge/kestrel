@@ -1,0 +1,1842 @@
+{
+  "com.carrotsearch:hppc:jar::0.8.0": {
+    "artifactId": "hppc",
+    "bytes": 1193515,
+    "classifier": "",
+    "file": "deps/original/0000.jar",
+    "groupId": "com.carrotsearch",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "bb3e09e831b4202bd701c22a1e675e055ed61a44c75779793b9f63690028838b",
+    "type": "jar",
+    "version": "0.8.0"
+  },
+  "com.fasterxml.jackson.core:jackson-annotations:jar::2.21": {
+    "artifactId": "jackson-annotations",
+    "bytes": 82104,
+    "classifier": "",
+    "file": "deps/original/0001.jar",
+    "groupId": "com.fasterxml.jackson.core",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "53ca085f4a150f703f49e1aabd935bd03b43e1ea3d55d135438292af22cef56b",
+    "type": "jar",
+    "version": "2.21"
+  },
+  "com.fasterxml.jackson.core:jackson-core:jar::2.21.8": {
+    "artifactId": "jackson-core",
+    "bytes": 599566,
+    "classifier": "",
+    "file": "deps/original/0002.jar",
+    "groupId": "com.fasterxml.jackson.core",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "604ef7765013daf5cde192e40bc4c8412c4ca93f4aaf7bf8e9a62fad1e1026bb",
+    "type": "jar",
+    "version": "2.21.8"
+  },
+  "com.fasterxml.jackson.core:jackson-databind:jar::2.21.8": {
+    "artifactId": "jackson-databind",
+    "bytes": 1713950,
+    "classifier": "",
+    "file": "deps/original/0003.jar",
+    "groupId": "com.fasterxml.jackson.core",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "ad77f2285717e2f34c319d988b7c85783a47d0b33f33a501d1fcbf196e61bbaa",
+    "type": "jar",
+    "version": "2.21.8"
+  },
+  "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:jar::2.21.8": {
+    "artifactId": "jackson-dataformat-yaml",
+    "bytes": 63000,
+    "classifier": "",
+    "file": "deps/original/0004.jar",
+    "groupId": "com.fasterxml.jackson.dataformat",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "b924025c47ea13da43ff2860b19ce5c18ecd14b8ec5cb7d03fc315f699935abe",
+    "type": "jar",
+    "version": "2.21.8"
+  },
+  "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar::2.21.8": {
+    "artifactId": "jackson-datatype-jsr310",
+    "bytes": 136876,
+    "classifier": "",
+    "file": "deps/original/0005.jar",
+    "groupId": "com.fasterxml.jackson.datatype",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "63a0854504aa90ed8f34f891aaa5259f9bd622bac115323559a38abdc1e81632",
+    "type": "jar",
+    "version": "2.21.8"
+  },
+  "com.fasterxml.jackson.jaxrs:jackson-jaxrs-base:jar::2.21.8": {
+    "artifactId": "jackson-jaxrs-base",
+    "bytes": 36399,
+    "classifier": "",
+    "file": "deps/original/0006.jar",
+    "groupId": "com.fasterxml.jackson.jaxrs",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "424325e2cf21246bff27f8c30659a6c2da90b7f8b7d138cf7d04535df051c6c1",
+    "type": "jar",
+    "version": "2.21.8"
+  },
+  "com.fasterxml.jackson.jaxrs:jackson-jaxrs-json-provider:jar::2.21.8": {
+    "artifactId": "jackson-jaxrs-json-provider",
+    "bytes": 16612,
+    "classifier": "",
+    "file": "deps/original/0007.jar",
+    "groupId": "com.fasterxml.jackson.jaxrs",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "cd9e9b2c25f0f309d05eadef1f6d50eb0dada930396128274470dc0845a6314c",
+    "type": "jar",
+    "version": "2.21.8"
+  },
+  "com.fasterxml.jackson.module:jackson-module-jaxb-annotations:jar::2.21.8": {
+    "artifactId": "jackson-module-jaxb-annotations",
+    "bytes": 37026,
+    "classifier": "",
+    "file": "deps/original/0008.jar",
+    "groupId": "com.fasterxml.jackson.module",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "32a3b1ac114a3547c3ceb6e5a48091372de097e5fb6f87d660b18a2665405c36",
+    "type": "jar",
+    "version": "2.21.8"
+  },
+  "com.github.luben:zstd-jni:jar::1.5.7-15": {
+    "artifactId": "zstd-jni",
+    "bytes": 6451268,
+    "classifier": "",
+    "file": "deps/original/0009.jar",
+    "groupId": "com.github.luben",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "88af05c50951c2c8d0fe10c7b3451736204fcc389eaad01e767e7acc64e75fe2",
+    "type": "jar",
+    "version": "1.5.7-15"
+  },
+  "com.google.android:annotations:jar::4.1.1.4": {
+    "artifactId": "annotations",
+    "bytes": 3120,
+    "classifier": "",
+    "file": "deps/original/0010.jar",
+    "groupId": "com.google.android",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "ba734e1e84c09d615af6a09d33034b4f0442f8772dec120efb376d86a565ae15",
+    "type": "jar",
+    "version": "4.1.1.4"
+  },
+  "com.google.api.grpc:proto-google-common-protos:jar::2.64.1": {
+    "artifactId": "proto-google-common-protos",
+    "bytes": 2861414,
+    "classifier": "",
+    "file": "deps/original/0011.jar",
+    "groupId": "com.google.api.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "beb8107f340dc0bb04bf40d1a61631a21e450c58aad93c160959f0292136d99f",
+    "type": "jar",
+    "version": "2.64.1"
+  },
+  "com.google.code.findbugs:jsr305:jar::1.3.9": {
+    "artifactId": "jsr305",
+    "bytes": 33015,
+    "classifier": "",
+    "file": "deps/original/0012.jar",
+    "groupId": "com.google.code.findbugs",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed",
+    "type": "jar",
+    "version": "1.3.9"
+  },
+  "com.google.code.gson:gson:jar::2.14.0": {
+    "artifactId": "gson",
+    "bytes": 313604,
+    "classifier": "",
+    "file": "deps/original/0013.jar",
+    "groupId": "com.google.code.gson",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "2cbd119bf1961c28788310963dc80ba65f58cdeec1dd139c8bdb1240faa2c36f",
+    "type": "jar",
+    "version": "2.14.0"
+  },
+  "com.google.dagger:dagger:jar::2.50": {
+    "artifactId": "dagger",
+    "bytes": 40962,
+    "classifier": "",
+    "file": "deps/original/0014.jar",
+    "groupId": "com.google.dagger",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "ab96beb6bd3c291a4bb974a28f41e2c7e5db1f8143ac7e6c0a70bc82f8764ab8",
+    "type": "jar",
+    "version": "2.50"
+  },
+  "com.google.errorprone:error_prone_annotations:jar::2.50.0": {
+    "artifactId": "error_prone_annotations",
+    "bytes": 20252,
+    "classifier": "",
+    "file": "deps/original/0015.jar",
+    "groupId": "com.google.errorprone",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a",
+    "type": "jar",
+    "version": "2.50.0"
+  },
+  "com.google.flatbuffers:flatbuffers-java:jar::25.2.10": {
+    "artifactId": "flatbuffers-java",
+    "bytes": 110881,
+    "classifier": "",
+    "file": "deps/original/0016.jar",
+    "groupId": "com.google.flatbuffers",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "587bd6c31cda747587493a113bec8602d3a0b0ca579b2b1b838ef71b19e6525d",
+    "type": "jar",
+    "version": "25.2.10"
+  },
+  "com.google.guava:failureaccess:jar::1.0.3": {
+    "artifactId": "failureaccess",
+    "bytes": 10763,
+    "classifier": "",
+    "file": "deps/original/0017.jar",
+    "groupId": "com.google.guava",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb",
+    "type": "jar",
+    "version": "1.0.3"
+  },
+  "com.google.guava:guava:jar::33.4.8-jre": {
+    "artifactId": "guava",
+    "bytes": 3023797,
+    "classifier": "",
+    "file": "deps/original/0018.jar",
+    "groupId": "com.google.guava",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "f3d7f57f67fd622f4d468dfdd692b3a5e3909246c28017ac3263405f0fe617ed",
+    "type": "jar",
+    "version": "33.4.8-jre"
+  },
+  "com.google.guava:listenablefuture:jar::9999.0-empty-to-avoid-conflict-with-guava": {
+    "artifactId": "listenablefuture",
+    "bytes": 2199,
+    "classifier": "",
+    "file": "deps/original/0019.jar",
+    "groupId": "com.google.guava",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99",
+    "type": "jar",
+    "version": "9999.0-empty-to-avoid-conflict-with-guava"
+  },
+  "com.google.j2objc:j2objc-annotations:jar::3.0.0": {
+    "artifactId": "j2objc-annotations",
+    "bytes": 12467,
+    "classifier": "",
+    "file": "deps/original/0020.jar",
+    "groupId": "com.google.j2objc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "88241573467ddca44ffd4d74aa04c2bbfd11bf7c17e0c342c94c9de7a70a7c64",
+    "type": "jar",
+    "version": "3.0.0"
+  },
+  "com.google.protobuf:protobuf-java-util:jar::4.33.4": {
+    "artifactId": "protobuf-java-util",
+    "bytes": 77273,
+    "classifier": "",
+    "file": "deps/original/0021.jar",
+    "groupId": "com.google.protobuf",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "6f02f04c5ca088e74b68dbbaf118f1ffa9d587958e637f893e0f8a1899a61342",
+    "type": "jar",
+    "version": "4.33.4"
+  },
+  "com.google.protobuf:protobuf-java:jar::4.34.1": {
+    "artifactId": "protobuf-java",
+    "bytes": 1862727,
+    "classifier": "",
+    "file": "deps/original/0022.jar",
+    "groupId": "com.google.protobuf",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "ae0459030b54a6f3058ad349aa01fc2edcbb2d4a84b73699675bbd125df2e96d",
+    "type": "jar",
+    "version": "4.34.1"
+  },
+  "com.hazelcast:hazelcast:jar::5.7.0": {
+    "artifactId": "hazelcast",
+    "bytes": 21384275,
+    "classifier": "",
+    "file": "deps/original/0023.jar",
+    "groupId": "com.hazelcast",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "241ec66cea8491787f68c3336f069ac463877af50bdb7676cd9d538f1940dc33",
+    "type": "jar",
+    "version": "5.7.0"
+  },
+  "com.kstruct:gethostname4j:jar::1.0.0": {
+    "artifactId": "gethostname4j",
+    "bytes": 4112,
+    "classifier": "",
+    "file": "deps/original/0024.jar",
+    "groupId": "com.kstruct",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "a20c075e8b360882062979a4c1cffafa85d060586ec91d7d22e39d2d641b0f5f",
+    "type": "jar",
+    "version": "1.0.0"
+  },
+  "com.nimbusds:nimbus-jose-jwt:jar::10.0.1": {
+    "artifactId": "nimbus-jose-jwt",
+    "bytes": 814025,
+    "classifier": "",
+    "file": "deps/original/0025.jar",
+    "groupId": "com.nimbusds",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "f28dbd9ab128324f05050d76b78469d3a9cd83e0319aabc68d1c276e3923e13a",
+    "type": "jar",
+    "version": "10.0.1"
+  },
+  "com.sun.activation:jakarta.activation:jar::2.0.0": {
+    "artifactId": "jakarta.activation",
+    "bytes": 62731,
+    "classifier": "",
+    "file": "deps/original/0026.jar",
+    "groupId": "com.sun.activation",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "db9c7e30f4d61ec33fd47942c9b7cf6e094025e7d5d8e20db73fce5a912a4366",
+    "type": "jar",
+    "version": "2.0.0"
+  },
+  "com.sun.jersey:jersey-bundle:jar::1.19.4": {
+    "artifactId": "jersey-bundle",
+    "bytes": 1626326,
+    "classifier": "",
+    "file": "deps/original/0027.jar",
+    "groupId": "com.sun.jersey",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "36482103ce6fe38ea40a018a871a62ade3487ef358734bb26ac6d9b7b7711737",
+    "type": "jar",
+    "version": "1.19.4"
+  },
+  "com.sun.xml.bind:jaxb-core:jar::3.0.0": {
+    "artifactId": "jaxb-core",
+    "bytes": 238251,
+    "classifier": "",
+    "file": "deps/original/0028.jar",
+    "groupId": "com.sun.xml.bind",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "b1e4b8137505333ed59b08e748c46c3894795fa1d524d042354609fd9ca6754f",
+    "type": "jar",
+    "version": "3.0.0"
+  },
+  "com.sun.xml.bind:jaxb-impl:jar::3.0.0": {
+    "artifactId": "jaxb-impl",
+    "bytes": 934720,
+    "classifier": "",
+    "file": "deps/original/0029.jar",
+    "groupId": "com.sun.xml.bind",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "6d5a3cddb6948b6adc6707b121d627c3b50bc23334e072e8ddd8e82b894f384e",
+    "type": "jar",
+    "version": "3.0.0"
+  },
+  "commons-cli:commons-cli:jar::1.11.0": {
+    "artifactId": "commons-cli",
+    "bytes": 110167,
+    "classifier": "",
+    "file": "deps/original/0030.jar",
+    "groupId": "commons-cli",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "8f7f8605d68e15bf32db61ec94eac6fdafc51b1bdbe1e0e0802b57d23f387792",
+    "type": "jar",
+    "version": "1.11.0"
+  },
+  "commons-logging:commons-logging:jar::1.2": {
+    "artifactId": "commons-logging",
+    "bytes": 61829,
+    "classifier": "",
+    "file": "deps/original/0031.jar",
+    "groupId": "commons-logging",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "daddea1ea0be0f56978ab3006b8ac92834afeefbd9b7e4e6316fca57df0fa636",
+    "type": "jar",
+    "version": "1.2"
+  },
+  "commons-pool:commons-pool:jar::1.6": {
+    "artifactId": "commons-pool",
+    "bytes": 111119,
+    "classifier": "",
+    "file": "deps/original/0032.jar",
+    "groupId": "commons-pool",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "46c42b4a38dc6b2db53a9ee5c92c63db103665d56694e2cfce2c95d51a6860cc",
+    "type": "jar",
+    "version": "1.6"
+  },
+  "io.airlift:aircompressor:jar::2.0.3": {
+    "artifactId": "aircompressor",
+    "bytes": 255256,
+    "classifier": "",
+    "file": "deps/original/0033.jar",
+    "groupId": "io.airlift",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "b86bb66f610079e0bf790d62e2ff68853eb0dc4748a6d68ae28bce92b68094aa",
+    "type": "jar",
+    "version": "2.0.3"
+  },
+  "io.grpc:grpc-api:jar::1.84.2": {
+    "artifactId": "grpc-api",
+    "bytes": 346590,
+    "classifier": "",
+    "file": "deps/original/0034.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "457897231c31fdae557d853f58739f35d3c752373115b523913026631882a82b",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.grpc:grpc-context:jar::1.84.2": {
+    "artifactId": "grpc-context",
+    "bytes": 295,
+    "classifier": "",
+    "file": "deps/original/0035.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "964baf971597969a5b8e134b3fe9ecf22fd5bcb0520df8bbacd704ad34026b59",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.grpc:grpc-core:jar::1.84.2": {
+    "artifactId": "grpc-core",
+    "bytes": 663614,
+    "classifier": "",
+    "file": "deps/original/0036.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "1308df2b6cb572549002c9dd31be0fec8e4e9faaf6f6f2d8c3ee0d790c4d47e3",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.grpc:grpc-netty:jar::1.84.2": {
+    "artifactId": "grpc-netty",
+    "bytes": 310491,
+    "classifier": "",
+    "file": "deps/original/0037.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "c98709aacf61d762c945b2e2b2fc2a849d3f7467e269ea133ef90f2250bcb3df",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.grpc:grpc-protobuf-lite:jar::1.84.2": {
+    "artifactId": "grpc-protobuf-lite",
+    "bytes": 7817,
+    "classifier": "",
+    "file": "deps/original/0038.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "a5b76dcaa97fe7fb58f51141293c6cda3bb070f59a69a4fc4276d86fd7410fc9",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.grpc:grpc-protobuf:jar::1.84.2": {
+    "artifactId": "grpc-protobuf",
+    "bytes": 5205,
+    "classifier": "",
+    "file": "deps/original/0039.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "8cc816897ea1bc45df2b768e94cea277d084ba76aea20fd344db0e0ea764973f",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.grpc:grpc-stub:jar::1.84.2": {
+    "artifactId": "grpc-stub",
+    "bytes": 61672,
+    "classifier": "",
+    "file": "deps/original/0040.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "fc600c513dd859210d6e5046939ade08b6d6bb3ecaea224d3c02544f4f9e6801",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.grpc:grpc-util:jar::1.84.2": {
+    "artifactId": "grpc-util",
+    "bytes": 108999,
+    "classifier": "",
+    "file": "deps/original/0041.jar",
+    "groupId": "io.grpc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "d7521c1973acc173dd569a3d8b466dacc3c56e0d671dac28c84ccde594c22059",
+    "type": "jar",
+    "version": "1.84.2"
+  },
+  "io.netty:netty-buffer:jar::4.2.19.Final": {
+    "artifactId": "netty-buffer",
+    "bytes": 378371,
+    "classifier": "",
+    "file": "deps/original/0042.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "863f09b46cfe7d83872c9499086b9681cd9878c30a319d9f1f3a681bbfb0b12f",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-codec-base:jar::4.2.19.Final": {
+    "artifactId": "netty-codec-base",
+    "bytes": 155753,
+    "classifier": "",
+    "file": "deps/original/0043.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "5702c8097cc81e939dd12e5b39ac2e81f83737c320f6f4d88553577842f9ceb6",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-codec-compression:jar::4.2.19.Final": {
+    "artifactId": "netty-codec-compression",
+    "bytes": 237578,
+    "classifier": "",
+    "file": "deps/original/0044.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "8935c51c7217780ae56d178c938b50ea5729b1e088cf3c2568674e331665554c",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-codec-http2:jar::4.2.19.Final": {
+    "artifactId": "netty-codec-http2",
+    "bytes": 503551,
+    "classifier": "",
+    "file": "deps/original/0045.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "f45756b12a75b907e98cd0158dc947308ca463cd3d27b9035d11a025a4fdbc4d",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-codec-http:jar::4.2.19.Final": {
+    "artifactId": "netty-codec-http",
+    "bytes": 683174,
+    "classifier": "",
+    "file": "deps/original/0046.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-codec-socks:jar::4.2.19.Final": {
+    "artifactId": "netty-codec-socks",
+    "bytes": 133005,
+    "classifier": "",
+    "file": "deps/original/0047.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "b837044e8edbd977bafe4e643c13958a45cf0caefd1338b7e6660e716a769624",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-common:jar::4.2.19.Final": {
+    "artifactId": "netty-common",
+    "bytes": 904505,
+    "classifier": "",
+    "file": "deps/original/0048.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "22fa74761f6e35c8c88972f35cf65664566b922dd73d3424528e97c34278fa79",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-handler-proxy:jar::4.2.19.Final": {
+    "artifactId": "netty-handler-proxy",
+    "bytes": 26913,
+    "classifier": "",
+    "file": "deps/original/0049.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "6a46fb5716c8b2a227e3d5e4533ab67abaccc6cb3a4f431ff0ed0859ae8a6993",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-handler:jar::4.2.19.Final": {
+    "artifactId": "netty-handler",
+    "bytes": 590897,
+    "classifier": "",
+    "file": "deps/original/0050.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-resolver:jar::4.2.19.Final": {
+    "artifactId": "netty-resolver",
+    "bytes": 32977,
+    "classifier": "",
+    "file": "deps/original/0051.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "3ded47536faeb3c4c544a84871d82f461511589afb2a892a180ca425f281363e",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-tcnative-boringssl-static:jar::2.0.84.Final": {
+    "artifactId": "netty-tcnative-boringssl-static",
+    "bytes": 3782,
+    "classifier": "",
+    "file": "deps/original/0052.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "15fe111906d28b1075da6362db6b76590b232dd400e1401cf4af36fc4f321add",
+    "type": "jar",
+    "version": "2.0.84.Final"
+  },
+  "io.netty:netty-tcnative-boringssl-static:jar:linux-aarch_64:2.0.84.Final": {
+    "artifactId": "netty-tcnative-boringssl-static",
+    "bytes": 1304914,
+    "classifier": "linux-aarch_64",
+    "file": "deps/original/0053.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "610f92fa30ee2a4f5022ddb005728b6914b53101de195a99266f526ce1aeda1e",
+    "type": "jar",
+    "version": "2.0.84.Final"
+  },
+  "io.netty:netty-tcnative-boringssl-static:jar:linux-x86_64:2.0.84.Final": {
+    "artifactId": "netty-tcnative-boringssl-static",
+    "bytes": 1401206,
+    "classifier": "linux-x86_64",
+    "file": "deps/original/0054.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "19d7cd7c3081c80ebe417af870e2fe62be1ca5969683d9cd402bb3ebc754d257",
+    "type": "jar",
+    "version": "2.0.84.Final"
+  },
+  "io.netty:netty-tcnative-boringssl-static:jar:osx-aarch_64:2.0.84.Final": {
+    "artifactId": "netty-tcnative-boringssl-static",
+    "bytes": 1148376,
+    "classifier": "osx-aarch_64",
+    "file": "deps/original/0055.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "00e078d2296c987206a10a40bcc2328800e2233b1517a8254ed324a223301206",
+    "type": "jar",
+    "version": "2.0.84.Final"
+  },
+  "io.netty:netty-tcnative-boringssl-static:jar:osx-x86_64:2.0.84.Final": {
+    "artifactId": "netty-tcnative-boringssl-static",
+    "bytes": 1255865,
+    "classifier": "osx-x86_64",
+    "file": "deps/original/0056.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "06131177483011b3fc5c7a6636da89df53551cca0ea0f843b3f2fbf932c147ec",
+    "type": "jar",
+    "version": "2.0.84.Final"
+  },
+  "io.netty:netty-tcnative-boringssl-static:jar:windows-x86_64:2.0.84.Final": {
+    "artifactId": "netty-tcnative-boringssl-static",
+    "bytes": 1158158,
+    "classifier": "windows-x86_64",
+    "file": "deps/original/0057.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "1aed01f988166b8c9c16381f885e5c521652167789b9d822e84f9992f9c1bae0",
+    "type": "jar",
+    "version": "2.0.84.Final"
+  },
+  "io.netty:netty-tcnative-classes:jar::2.0.84.Final": {
+    "artifactId": "netty-tcnative-classes",
+    "bytes": 37308,
+    "classifier": "",
+    "file": "deps/original/0058.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "7a4437abf98b0cec053af4443fe321177d2cfccfec7bcad4e7d8b75571bbec4d",
+    "type": "jar",
+    "version": "2.0.84.Final"
+  },
+  "io.netty:netty-transport-classes-epoll:jar::4.2.19.Final": {
+    "artifactId": "netty-transport-classes-epoll",
+    "bytes": 159425,
+    "classifier": "",
+    "file": "deps/original/0059.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "4d96ba8dd98ace998f6ae7bfe53ae9e581bd92ad2f7ebe5bd994d1a24306db7e",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-transport-native-epoll:jar:linux-aarch_64:4.2.19.Final": {
+    "artifactId": "netty-transport-native-epoll",
+    "bytes": 43865,
+    "classifier": "linux-aarch_64",
+    "file": "deps/original/0060.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "e3e69412243f28942dac2d1772e5be72302cc0123fd58a31f357e1eef9d2bfa5",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-transport-native-epoll:jar:linux-x86_64:4.2.19.Final": {
+    "artifactId": "netty-transport-native-epoll",
+    "bytes": 42362,
+    "classifier": "linux-x86_64",
+    "file": "deps/original/0061.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "3dd01532f34540676c9e0153f96a44c78a73f2b0118ef46cb14247e512dde76b",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-transport-native-unix-common:jar::4.2.19.Final": {
+    "artifactId": "netty-transport-native-unix-common",
+    "bytes": 46874,
+    "classifier": "",
+    "file": "deps/original/0062.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "341e91b8e69e6b7d92c353c845ffd91f34e921b7186254c176a64c7089b3e721",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.netty:netty-transport:jar::4.2.19.Final": {
+    "artifactId": "netty-transport",
+    "bytes": 552273,
+    "classifier": "",
+    "file": "deps/original/0063.jar",
+    "groupId": "io.netty",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "d82d4e200456b8c5d8a1647a3724603f80616e5b35b9ada6e7a20d048f175075",
+    "type": "jar",
+    "version": "4.2.19.Final"
+  },
+  "io.perfmark:perfmark-api:jar::0.27.0": {
+    "artifactId": "perfmark-api",
+    "bytes": 6954,
+    "classifier": "",
+    "file": "deps/original/0064.jar",
+    "groupId": "io.perfmark",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "c7b478503ec524e55df19b424d46d27c8a68aeb801664fadd4f069b71f52d0f6",
+    "type": "jar",
+    "version": "0.27.0"
+  },
+  "io.r2dbc:r2dbc-spi:jar::1.0.0.RELEASE": {
+    "artifactId": "r2dbc-spi",
+    "bytes": 67645,
+    "classifier": "",
+    "file": "deps/original/0065.jar",
+    "groupId": "io.r2dbc",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "a5846c59fea336431a4ae72ca14edbf5299b78486fa308eafb383f4ae0ea74e5",
+    "type": "jar",
+    "version": "1.0.0.RELEASE"
+  },
+  "jakarta.activation:jakarta.activation-api:jar::2.1.4": {
+    "artifactId": "jakarta.activation-api",
+    "bytes": 67380,
+    "classifier": "",
+    "file": "deps/original/0066.jar",
+    "groupId": "jakarta.activation",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004",
+    "type": "jar",
+    "version": "2.1.4"
+  },
+  "jakarta.xml.bind:jakarta.xml.bind-api:jar::4.0.5": {
+    "artifactId": "jakarta.xml.bind-api",
+    "bytes": 131219,
+    "classifier": "",
+    "file": "deps/original/0067.jar",
+    "groupId": "jakarta.xml.bind",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "5e489b6c874c4119e003ff1403db523ee3a8959ec499f3de29e77245efccf216",
+    "type": "jar",
+    "version": "4.0.5"
+  },
+  "javax.activation:javax.activation-api:jar::1.2.0": {
+    "artifactId": "javax.activation-api",
+    "bytes": 56674,
+    "classifier": "",
+    "file": "deps/original/0068.jar",
+    "groupId": "javax.activation",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "43fdef0b5b6ceb31b0424b208b930c74ab58fac2ceeb7b3f6fd3aeb8b5ca4393",
+    "type": "jar",
+    "version": "1.2.0"
+  },
+  "javax.annotation:javax.annotation-api:jar::1.3.2": {
+    "artifactId": "javax.annotation-api",
+    "bytes": 26586,
+    "classifier": "",
+    "file": "deps/original/0069.jar",
+    "groupId": "javax.annotation",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "e04ba5195bcd555dc95650f7cc614d151e4bcd52d29a10b8aa2197f3ab89ab9b",
+    "type": "jar",
+    "version": "1.3.2"
+  },
+  "javax.inject:javax.inject:jar::1": {
+    "artifactId": "javax.inject",
+    "bytes": 2497,
+    "classifier": "",
+    "file": "deps/original/0070.jar",
+    "groupId": "javax.inject",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff",
+    "type": "jar",
+    "version": "1"
+  },
+  "javax.servlet:javax.servlet-api:jar::4.0.0": {
+    "artifactId": "javax.servlet-api",
+    "bytes": 102537,
+    "classifier": "",
+    "file": "deps/original/0071.jar",
+    "groupId": "javax.servlet",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "d2999d25223fe1b2408671550beb395a055498d967e0f9ef15901d1eeab49a7c",
+    "type": "jar",
+    "version": "4.0.0"
+  },
+  "javax.xml.bind:jaxb-api:jar::2.3.1": {
+    "artifactId": "jaxb-api",
+    "bytes": 128076,
+    "classifier": "",
+    "file": "deps/original/0072.jar",
+    "groupId": "javax.xml.bind",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "88b955a0df57880a26a74708bc34f74dcaf8ebf4e78843a28b50eae945732b06",
+    "type": "jar",
+    "version": "2.3.1"
+  },
+  "joda-time:joda-time:jar::2.10.6": {
+    "artifactId": "joda-time",
+    "bytes": 643778,
+    "classifier": "",
+    "file": "deps/original/0073.jar",
+    "groupId": "joda-time",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "6b1b1691b7391efda2143bc12bc6916dbfccf66370a8c946dc04f4f7ddf13cbf",
+    "type": "jar",
+    "version": "2.10.6"
+  },
+  "net.java.dev.jna:jna-platform:jar::5.7.0": {
+    "artifactId": "jna-platform",
+    "bytes": 1337447,
+    "classifier": "",
+    "file": "deps/original/0074.jar",
+    "groupId": "net.java.dev.jna",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "42e020705692eddbd285e2b72ef0ff468f51a926382569c45f4e9cea4602ad1e",
+    "type": "jar",
+    "version": "5.7.0"
+  },
+  "net.java.dev.jna:jna:jar::5.7.0": {
+    "artifactId": "jna",
+    "bytes": 1686295,
+    "classifier": "",
+    "file": "deps/original/0075.jar",
+    "groupId": "net.java.dev.jna",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "c34e3e002cca6e197379c105b554255cc0638101ed7a09ef00334dade0013621",
+    "type": "jar",
+    "version": "5.7.0"
+  },
+  "net.minidev:accessors-smart:jar::2.4.9": {
+    "artifactId": "accessors-smart",
+    "bytes": 29904,
+    "classifier": "",
+    "file": "deps/original/0076.jar",
+    "groupId": "net.minidev",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "accdd5c7ac4c49b155890aaea1ffca2a9ccd5826b562dd95a99fc1887003e031",
+    "type": "jar",
+    "version": "2.4.9"
+  },
+  "net.minidev:json-smart:jar::2.4.10": {
+    "artifactId": "json-smart",
+    "bytes": 120206,
+    "classifier": "",
+    "file": "deps/original/0077.jar",
+    "groupId": "net.minidev",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "70cab5e9488630dc631b1fc6e7fa550d95cddd19ba14db39ceca7cabfbd4e5ae",
+    "type": "jar",
+    "version": "2.4.10"
+  },
+  "org.apache.arrow:arrow-c-data:jar::19.0.0": {
+    "artifactId": "arrow-c-data",
+    "bytes": 126886,
+    "classifier": "",
+    "file": "deps/original/0078.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "a5f0feb39b1a17a875a3481e050318bada45c59d25a70c576be2bc093de8c4be",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:arrow-compression:jar::19.0.0": {
+    "artifactId": "arrow-compression",
+    "bytes": 14797,
+    "classifier": "",
+    "file": "deps/original/0079.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "bcdf40b618db41d2ef4b763937fb99c0673ca24b84188c0788a76b74e7f50ea2",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:arrow-format:jar::19.0.0": {
+    "artifactId": "arrow-format",
+    "bytes": 121518,
+    "classifier": "",
+    "file": "deps/original/0080.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "e805ea51ba8b517ec6c18a96ea83bef5cda5172a2b74419d4b48fb3584ce4504",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:arrow-memory-core:jar::19.0.0": {
+    "artifactId": "arrow-memory-core",
+    "bytes": 118167,
+    "classifier": "",
+    "file": "deps/original/0081.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "0d3646cc2fa9ae94e95dc8b3e0ed5a51e1df15b59dc548f359e941023471884d",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:arrow-memory-netty-buffer-patch:jar::19.0.0": {
+    "artifactId": "arrow-memory-netty-buffer-patch",
+    "bytes": 32356,
+    "classifier": "",
+    "file": "deps/original/0082.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "47a8d7d1c9df06b3b84a0e49815615dad86c8c91afddf5b9817ed3e777784557",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:arrow-memory-netty:jar::19.0.0": {
+    "artifactId": "arrow-memory-netty",
+    "bytes": 10829,
+    "classifier": "",
+    "file": "deps/original/0083.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "e882e201a9a8de25f450e697491a3fb4689fb7cba9883c3323a966087fcf8c84",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:arrow-vector:jar::19.0.0": {
+    "artifactId": "arrow-vector",
+    "bytes": 1594858,
+    "classifier": "",
+    "file": "deps/original/0084.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "113e70317945e780050f13d17027d862d4c5d1cebe06c9fd8a5e922945bb2f8c",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:flight-core:jar::19.0.0": {
+    "artifactId": "flight-core",
+    "bytes": 1020464,
+    "classifier": "",
+    "file": "deps/original/0085.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "330f7c70523e775fe65bebd4ded92e4669f5d958bdc439f5038299eb2c9bbc99",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.arrow:flight-sql:jar::19.0.0": {
+    "artifactId": "flight-sql",
+    "bytes": 80625,
+    "classifier": "",
+    "file": "deps/original/0086.jar",
+    "groupId": "org.apache.arrow",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "538215b6b6a53b876cf2d22b9dc09cbf3f3cdc3e480f869f8455201f3f55ef2a",
+    "type": "jar",
+    "version": "19.0.0"
+  },
+  "org.apache.commons:commons-configuration2:jar::2.8.0": {
+    "artifactId": "commons-configuration2",
+    "bytes": 632505,
+    "classifier": "",
+    "file": "deps/original/0087.jar",
+    "groupId": "org.apache.commons",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "e5c46e4b0b1acddbc96651838c19d3df70da92dfb5107a6e4c42cb92d3a300bd",
+    "type": "jar",
+    "version": "2.8.0"
+  },
+  "org.apache.commons:commons-lang3:jar::3.20.0": {
+    "artifactId": "commons-lang3",
+    "bytes": 713862,
+    "classifier": "",
+    "file": "deps/original/0088.jar",
+    "groupId": "org.apache.commons",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4",
+    "type": "jar",
+    "version": "3.20.0"
+  },
+  "org.apache.commons:commons-text:jar::1.10.0": {
+    "artifactId": "commons-text",
+    "bytes": 238400,
+    "classifier": "",
+    "file": "deps/original/0089.jar",
+    "groupId": "org.apache.commons",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "770cd903fa7b604d1f7ef7ba17f84108667294b2b478be8ed1af3bffb4ae0018",
+    "type": "jar",
+    "version": "1.10.0"
+  },
+  "org.apache.parquet:parquet-column:jar::1.18.1": {
+    "artifactId": "parquet-column",
+    "bytes": 3265116,
+    "classifier": "",
+    "file": "deps/original/0090.jar",
+    "groupId": "org.apache.parquet",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "2bfc18fbf3fe8e971780a080e46f6d6cb3e69695ad3a746bd11d46ea8fd90171",
+    "type": "jar",
+    "version": "1.18.1"
+  },
+  "org.apache.parquet:parquet-common:jar::1.18.1": {
+    "artifactId": "parquet-common",
+    "bytes": 131243,
+    "classifier": "",
+    "file": "deps/original/0091.jar",
+    "groupId": "org.apache.parquet",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "a8c710f2d0ddb4b1332e596cd91f74305b66ae1d7235c798a8b48ddbfb9d31d6",
+    "type": "jar",
+    "version": "1.18.1"
+  },
+  "org.apache.parquet:parquet-encoding:jar::1.18.1": {
+    "artifactId": "parquet-encoding",
+    "bytes": 835487,
+    "classifier": "",
+    "file": "deps/original/0092.jar",
+    "groupId": "org.apache.parquet",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "a9414b00d8a4658933476aab8a7a64c51ad669fd7b752cbe5809bcd0e29e2c00",
+    "type": "jar",
+    "version": "1.18.1"
+  },
+  "org.apache.parquet:parquet-format-structures:jar::1.18.1": {
+    "artifactId": "parquet-format-structures",
+    "bytes": 866270,
+    "classifier": "",
+    "file": "deps/original/0093.jar",
+    "groupId": "org.apache.parquet",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "6613a8fd105c4f7f1578ff1f39476c30fdf485b0ac714c30444a9f70045892bb",
+    "type": "jar",
+    "version": "1.18.1"
+  },
+  "org.apache.parquet:parquet-hadoop:jar::1.18.1": {
+    "artifactId": "parquet-hadoop",
+    "bytes": 1655031,
+    "classifier": "",
+    "file": "deps/original/0094.jar",
+    "groupId": "org.apache.parquet",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "efbf7b0374a14f075afbad53632fb6ed76d39239ce39d970f581f3512d00ee0b",
+    "type": "jar",
+    "version": "1.18.1"
+  },
+  "org.apache.parquet:parquet-jackson:jar::1.18.1": {
+    "artifactId": "parquet-jackson",
+    "bytes": 2437060,
+    "classifier": "",
+    "file": "deps/original/0095.jar",
+    "groupId": "org.apache.parquet",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "runtime"
+    ],
+    "sha256": "1914fed4ed18999ce98ad844aa5d0b09f31027be329ffd82d861d6f7c6f097c7",
+    "type": "jar",
+    "version": "1.18.1"
+  },
+  "org.apache.ranger:ranger-audit-core:jar::2.8.0": {
+    "artifactId": "ranger-audit-core",
+    "bytes": 164650,
+    "classifier": "",
+    "file": "deps/original/0096.jar",
+    "groupId": "org.apache.ranger",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "b6ab03664ed11b4053ceb3ed69db6dc4c418f8de725d674c259667e7beee969b",
+    "type": "jar",
+    "version": "2.8.0"
+  },
+  "org.apache.ranger:ranger-authz-api:jar::2.8.0": {
+    "artifactId": "ranger-authz-api",
+    "bytes": 46760,
+    "classifier": "",
+    "file": "deps/original/0097.jar",
+    "groupId": "org.apache.ranger",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "379357479a94776798bc84dee959c02628f15b6389fc0bc523329ea86638f3b8",
+    "type": "jar",
+    "version": "2.8.0"
+  },
+  "org.apache.ranger:ranger-plugin-classloader:jar::2.8.0": {
+    "artifactId": "ranger-plugin-classloader",
+    "bytes": 16287,
+    "classifier": "",
+    "file": "deps/original/0098.jar",
+    "groupId": "org.apache.ranger",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "926c75a255556eb9964c24fa019d9edd2b2756d559711a38473cd36b36a2b1d6",
+    "type": "jar",
+    "version": "2.8.0"
+  },
+  "org.apache.ranger:ranger-plugins-common:jar::2.8.0": {
+    "artifactId": "ranger-plugins-common",
+    "bytes": 1198814,
+    "classifier": "",
+    "file": "deps/original/0099.jar",
+    "groupId": "org.apache.ranger",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "10ad212120866d79566a595ff1282e92a6e43e1460eab558ef0ad4ec1e27d59e",
+    "type": "jar",
+    "version": "2.8.0"
+  },
+  "org.apache.ranger:ranger-plugins-cred:jar::2.8.0": {
+    "artifactId": "ranger-plugins-cred",
+    "bytes": 18452,
+    "classifier": "",
+    "file": "deps/original/0100.jar",
+    "groupId": "org.apache.ranger",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "3f88e242d1c99130fa6355a3c23445cec7710af6d0c6a54c3b2124e12bfb5017",
+    "type": "jar",
+    "version": "2.8.0"
+  },
+  "org.apache.ranger:ugsync-util:jar::2.8.0": {
+    "artifactId": "ugsync-util",
+    "bytes": 25008,
+    "classifier": "",
+    "file": "deps/original/0101.jar",
+    "groupId": "org.apache.ranger",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "ace9bbe30a3682e6524d0025593209c854f41333a176658abc5b248d21167ea7",
+    "type": "jar",
+    "version": "2.8.0"
+  },
+  "org.bouncycastle:bcpkix-jdk18on:jar::1.85": {
+    "artifactId": "bcpkix-jdk18on",
+    "bytes": 1315409,
+    "classifier": "",
+    "file": "deps/original/0102.jar",
+    "groupId": "org.bouncycastle",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "c9f82b2d4e99c4bbdfccf684e52cc06ea06a0b567bfd0d08f9c5a3f417055996",
+    "type": "jar",
+    "version": "1.85"
+  },
+  "org.bouncycastle:bcutil-jdk18on:jar::1.85": {
+    "artifactId": "bcutil-jdk18on",
+    "bytes": 718812,
+    "classifier": "",
+    "file": "deps/original/0103.jar",
+    "groupId": "org.bouncycastle",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "590f55ed5d68529239898a4a5c4f730b6e37f45d1cfa3fbe51f8485abe32c42d",
+    "type": "jar",
+    "version": "1.85"
+  },
+  "org.codehaus.mojo:animal-sniffer-annotations:jar::1.27": {
+    "artifactId": "animal-sniffer-annotations",
+    "bytes": 3194,
+    "classifier": "",
+    "file": "deps/original/0104.jar",
+    "groupId": "org.codehaus.mojo",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "cfd7e51a828fe6b98bc0dbb99e34900c9e9012322cb9ddd57fd8dd0b02da5e27",
+    "type": "jar",
+    "version": "1.27"
+  },
+  "org.duckdb:duckdb_jdbc:jar::1.5.6.0": {
+    "artifactId": "duckdb_jdbc",
+    "bytes": 85178546,
+    "classifier": "",
+    "file": "deps/original/0105.jar",
+    "groupId": "org.duckdb",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "04ae3375d7c40dc88dc9bf0014b82ba5e66715564584af4e3abea39c7ba144d3",
+    "type": "jar",
+    "version": "1.5.6.0"
+  },
+  "org.jooq:jooq:jar::3.21.6": {
+    "artifactId": "jooq",
+    "bytes": 5441559,
+    "classifier": "",
+    "file": "deps/original/0106.jar",
+    "groupId": "org.jooq",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "d2cd935285f4c9f2c0676078ce1efb18c72c0ce08a5b23a0ee4229dd4064f074",
+    "type": "jar",
+    "version": "3.21.6"
+  },
+  "org.jspecify:jspecify:jar::1.0.0": {
+    "artifactId": "jspecify",
+    "bytes": 3819,
+    "classifier": "",
+    "file": "deps/original/0107.jar",
+    "groupId": "org.jspecify",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+    "type": "jar",
+    "version": "1.0.0"
+  },
+  "org.locationtech.jts:jts-core:jar::1.20.0": {
+    "artifactId": "jts-core",
+    "bytes": 1239978,
+    "classifier": "",
+    "file": "deps/original/0108.jar",
+    "groupId": "org.locationtech.jts",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "6a783d8f9dba3d3cf7265435f134402f63c05838aa6cbcc4297ad3a5b2842baf",
+    "type": "jar",
+    "version": "1.20.0"
+  },
+  "org.ow2.asm:asm:jar::9.3": {
+    "artifactId": "asm",
+    "bytes": 122176,
+    "classifier": "",
+    "file": "deps/original/0109.jar",
+    "groupId": "org.ow2.asm",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "1263369b59e29c943918de11d6d6152e2ec6085ce63e5710516f8c67d368e4bc",
+    "type": "jar",
+    "version": "9.3"
+  },
+  "org.reactivestreams:reactive-streams:jar::1.0.3": {
+    "artifactId": "reactive-streams",
+    "bytes": 11369,
+    "classifier": "",
+    "file": "deps/original/0110.jar",
+    "groupId": "org.reactivestreams",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "1dee0481072d19c929b623e155e14d2f6085dc011529a0a0dbefc84cf571d865",
+    "type": "jar",
+    "version": "1.0.3"
+  },
+  "org.slf4j:slf4j-api:jar::2.0.17": {
+    "artifactId": "slf4j-api",
+    "bytes": 69908,
+    "classifier": "",
+    "file": "deps/original/0111.jar",
+    "groupId": "org.slf4j",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
+    "type": "jar",
+    "version": "2.0.17"
+  },
+  "org.slf4j:slf4j-simple:jar::2.0.20": {
+    "artifactId": "slf4j-simple",
+    "bytes": 15705,
+    "classifier": "",
+    "file": "deps/original/0112.jar",
+    "groupId": "org.slf4j",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "8e701404786a4f87219d39d4853c86dfe4e86ae99376a39749df6c08e75022e0",
+    "type": "jar",
+    "version": "2.0.20"
+  },
+  "org.xerial.snappy:snappy-java:jar::1.1.10.8": {
+    "artifactId": "snappy-java",
+    "bytes": 2445419,
+    "classifier": "",
+    "file": "deps/original/0113.jar",
+    "groupId": "org.xerial.snappy",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc",
+    "type": "jar",
+    "version": "1.1.10.8"
+  },
+  "org.yaml:snakeyaml:jar::2.5": {
+    "artifactId": "snakeyaml",
+    "bytes": 340015,
+    "classifier": "",
+    "file": "deps/original/0114.jar",
+    "groupId": "org.yaml",
+    "optional_states": [
+      false
+    ],
+    "scopes": [
+      "compile"
+    ],
+    "sha256": "e6682acf1ace77508ef13649cbf4f8d09d2cf5457bdb61d25ffb6ac0233d78dd",
+    "type": "jar",
+    "version": "2.5"
+  }
+}

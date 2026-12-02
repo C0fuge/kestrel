@@ -1,0 +1,46 @@
+{
+  "artifact": 15578122547,
+  "artifact_bytes": 726282149,
+  "artifact_prefix": "arrow-prefix-consumer-proof/",
+  "artifact_sha256": "89d1626da4d4c42ef1129c04d4f49d65ef34662181b318677b5f029f3a840726",
+  "benchmark_run": false,
+  "committed_models": {
+    "control": "consumer-control.pom",
+    "patched": "consumer-patched.pom"
+  },
+  "committed_original_runtime_manifest": "reviewed-server-runtime.json",
+  "consumer_model_ready": true,
+  "consumer_pom_sha256": {
+    "control": "2b405afd8f1149126537658ae652e3c382148cf32016abdd1d798ea69062f050",
+    "patched": "f5c36cb74fe7185e073ef3b1e5e4028dad6f4cdd4437abced83d00e3c19de1ab"
+  },
+  "direct_dependencies": 32,
+  "distribution_ready": false,
+  "managed_dependencies": 220,
+  "network_transport_tested": false,
+  "original_external_manifest": {
+    "artifacts": 115,
+    "member": "models/original/selected-external.json",
+    "sha256": "abc3161f00df21d750a93ba16ec068ba4272b43915a49d329b7d3970871f06ab"
+  },
+  "provided_closure_reviewed": false,
+  "reviewed_at": "2026-12-02T07:05:03.556456+00:00",
+  "scope": "Reviewed literal SDK consumer models for the tested server-mediated external runtime graph only",
+  "sdk_jars": {
+    "control": {
+      "class_sha256": "1d1c40e743b5e44a5934975d79fd025d688a668788c84c0c576622f0a1334733",
+      "member": "input/control.jar",
+      "sha256": "e59b4d4d8fb1aed4004a2d0efd0eb96aceab7d6014d1f1f8bb8fa3d7cece837b"
+    },
+    "patched": {
+      "class_sha256": "090427c557113d4480a4b62d0887d598ad404432a1887480882fa39aa8462114",
+      "member": "input/patched.jar",
+      "sha256": "38cc8c1ea10a7f9a08349a6820d74f90b43fa93e64ec764b75370625e98d1d47"
+    }
+  },
+  "server_application_classes_executed": false,
+  "server_integrated": false,
+  "server_source": "fcb8fd28b8a8e532371246fe3adaa19f29a93363",
+  "source_run": 46827609340,
+  "source_sha": "2840a38dc9b1061bac96e19af1bd29bf9f2b1d93"
+}

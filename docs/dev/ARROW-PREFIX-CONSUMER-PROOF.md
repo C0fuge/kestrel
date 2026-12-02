@@ -89,3 +89,38 @@ bytes agree; symlinks, wrong cache paths and conflicting files are refused. No M
 JVM, dependency resolution or original work restarts during this recovery.
 The branch/path push trigger registers the workflow with its runtime job skipped;
 only workflow_dispatch executes this bounded proof.
+
+## Retained result and model review
+
+[Run 46827609340](https://github.com/C0fuge/kestrel/actions/runs/46827609340),
+attempt 1, tested source `2840a38dc9b1061bac96e19af1bd29bf9f2b1d93` successfully.
+Artifact 15578122547 is 726282149 bytes with SHA-256
+`89d1626da4d4c42ef1129c04d4f49d65ef34662181b318677b5f029f3a840726`.
+Independent review verified all 1730 main raw hashes, six collector hashes,
+GitHub digest/CRC, all 345 selected runtime JAR hashes and actual providers.
+The 852 retained resolver POMs preserve parent/BOM provenance.
+
+All three roles passed 65 original and 31 transport cases each: 288 executions.
+The 174 complete plain wire files, 87 complete framed streams and six labelled
+partial files agreed across roles. Positive append succeeded; disabled and
+occupied-output probes used the asserted fallback. Retaining record buffers
+survived closing both message and stream, then reached zero after sink release.
+The owned container exited zero without OOM and its removal was independently
+confirmed. Socket transport and server application classes were not exercised.
+
+Root and independent reviews approved the exact generated consumer contracts:
+32 direct dependencies and 220 management entries, with original licenses and all
+scope/type/classifier/optional/exclusion fields preserved. The control POM SHA-256
+is `2b405afd8f1149126537658ae652e3c382148cf32016abdd1d798ea69062f050`;
+the patched POM SHA-256 is
+`f5c36cb74fe7185e073ef3b1e5e4028dad6f4cdd4437abced83d00e3c19de1ab`.
+These literal models and the original selected runtime manifest are frozen beside
+the fixture inputs. `reviewed-consumer.json` binds their reviewed source artifact
+and hashes. All 115 selected external artifacts and normalized classpath order
+agreed, apart from the selected core GAV/JAR.
+
+This subsequent review approves only those exact consumer models on the tested
+external graph. The original runtime result correctly retains its then-pending
+review flag and has not been rewritten. Actual server packaging, provided-library
+closure and separate network client correctness remain separate gates. There is
+no benchmark, main dependency change, distribution approval or deployment.
