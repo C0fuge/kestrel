@@ -103,6 +103,7 @@ jobs:
           path: |
             ${{ runner.temp }}/arrow-prefix-server-proof
             ${{ runner.temp }}/arrow-prefix-server-proof-model-recovery
+            ${{ runner.temp }}/arrow-prefix-server-proof-package-recovery
             ${{ runner.temp }}/arrow-prefix-server-input/**/*.json
             ${{ runner.temp }}/arrow-prefix-server-download-failure
           include-hidden-files: true

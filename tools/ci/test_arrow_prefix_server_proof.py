@@ -23,6 +23,26 @@ def jar(path, values):
             archive.writestr(name, value)
 
 
+def owned_package(root):
+    """Create bounded produced bytes without running a compiler, Maven or a container."""
+    proof = object.__new__(PROOF.ServerProof)
+    proof.output, proof.nonce = root / "raw", "a" * 32
+    proof.output.mkdir()
+    pins = json.loads((PROOF.INPUTS / "pins.json").read_text())
+    PROOF.BASE.save(proof.output / "owner.json", {"nonce": proof.nonce, "image": pins["image"],
+        "intended_container_name": "arrow-prefix-" + proof.nonce})
+    proof.build_root = PROOF.owned_build_root(proof.output, proof.nonce)
+    target = proof.build_root / "control/flight-server/target"
+    (target / "libs").mkdir(parents=True)
+    (target / "arrow-flight-server-1.0.0-shaded.jar").write_bytes(b"actual-produced-unverified-package")
+    jar(target / "libs/lib-1.jar", {"x.class": b"actual-provided"})
+    (target / "libs-dependencies.txt").write_text("g:lib:jar:1:provided\n")
+    (target / "classes").mkdir()
+    (target / "classes/App.class").write_bytes(b"compiled-application")
+    PROOF.BASE.save(proof.output / "cleanup.json", {"removed": True, "stopped": True})
+    return proof, target
+
+
 class SourceAndModelGuards(unittest.TestCase):
     """Protect real source copies and exact provided-model boundaries."""
 
@@ -82,12 +102,54 @@ class SourceAndModelGuards(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 PROOF.provided_coordinates({"children": [bad]})
 
+    def test_complete_tree_selects_provided_but_keeps_effective_direct_model_required(self):
+        """The root-only Maven failure stays rejected while mixed-scope mediation selects real provided nodes."""
+        provided = {"groupId": "g", "artifactId": "provided", "version": "1", "type": "jar", "scope": "provided"}
+        runtime = {"groupId": "g", "artifactId": "runtime", "version": "2", "scope": "runtime",
+                   "children": [provided]}
+        graph = PROOF.provided_coordinates({"children": [runtime, {"groupId": "g", "artifactId": "tests",
+                  "version": "3", "scope": "test", "type": "test-jar"}]})
+        self.assertEqual(list(graph), ["g:provided:jar::1"])
+        model = b'<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencies><dependency><groupId>g</groupId><artifactId>provided</artifactId><version>1</version><scope>provided</scope></dependency></dependencies></project>'
+        self.assertEqual(PROOF.required_provided_model(model, graph), ["g:provided:jar::1"])
+        with self.assertRaises(ValueError):
+            PROOF.provided_coordinates({"groupId": "pro.surpin.arrowflight", "artifactId": "arrow-flight-server",
+                "version": "1.0.0", "type": "jar", "scope": "", "classifier": "", "optional": "false"})
+        with self.assertRaises(ValueError):
+            PROOF.required_provided_model(model.replace(b"<version>1</version>", b"<version>4</version>"), graph)
+
+    def test_collector_requests_unfiltered_actual_tree_and_retains_selection(self):
+        """The fixed Maven command cannot silently regress to the empty provided-only resolution filter."""
+        with tempfile.TemporaryDirectory() as temporary:
+            proof = object.__new__(PROOF.ServerProof)
+            proof.output = Path(temporary) / "raw"
+            proof.nonce = "a" * 32
+            proof.cache = proof.output.parent / ("prefix-m2-" + proof.nonce)
+            proof.cache.mkdir(exist_ok=True)
+            repository = proof.cache / "g/lib/1"
+            repository.mkdir(parents=True, exist_ok=True)
+            jar(repository / "lib-1.jar", {"x.class": b"actual-resolved"})
+            model = proof.output / "models/control"
+            model.mkdir(parents=True)
+            (model / "effective-server-pom.xml").write_text('<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencies><dependency><groupId>g</groupId><artifactId>lib</artifactId><version>1</version><scope>provided</scope></dependency></dependencies></project>')
+            def observed_tree(label, pom, arguments, timeout):
+                self.assertEqual(label, "all-tree-control")
+                self.assertFalse(any(value.startswith("-Dscope=") for value in arguments))
+                self.assertIn("org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree", arguments)
+                PROOF.BASE.save(model / "all-tree.json", {"children": [{"groupId": "g", "artifactId": "lib", "version": "1", "scope": "provided"}]})
+            with patch.object(proof, "collect", return_value=({"runtime": {}}, {})), patch.object(proof, "mvn", side_effect=observed_tree):
+                _, _, selected = proof.collect_role("control", set())
+            receipt = json.loads((model / "selected-provided.json").read_text())
+            self.assertEqual(receipt["source"], "all-tree.json")
+            self.assertEqual(receipt["dependencies"], selected)
+
     def test_provided_files_must_match_exact_scope_and_filename_coordinate(self):
         """No extra, missing or colliding provided artifact can silently reach the packaged classpath."""
         graph = PROOF.provided_coordinates({"children": [{"groupId": "g", "artifactId": "lib", "version": "1", "scope": "provided"}]})
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             jar(folder / "lib-1.jar", {"x.class": b"x"})
+            graph["g:lib:jar::1"].update(sha256=PROOF.BASE.digest(folder / "lib-1.jar"), bytes=(folder / "lib-1.jar").stat().st_size)
             actual = PROOF.libs_identity(folder, graph)
             self.assertEqual(len(actual), 1)
             jar(folder / "extra.jar", {"x.class": b"x"})
@@ -97,6 +159,25 @@ class SourceAndModelGuards(unittest.TestCase):
             collision = {**graph, "other": {**next(iter(graph.values())), "groupId": "another"}}
             with self.assertRaises(ValueError):
                 PROOF.libs_identity(folder, collision)
+
+    def test_selected_repository_bytes_bind_packaged_libraries_and_refuse_links(self):
+        """A common wrong packaged JAR cannot pass merely because its provided filename and CRC match."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, libraries = root / "m2", root / "libs"
+            actual = cache / "g/lib/1/lib-1.jar"
+            actual.parent.mkdir(parents=True)
+            libraries.mkdir()
+            jar(actual, {"x.class": b"selected"})
+            graph = PROOF.provided_coordinates({"children": [{"groupId": "g", "artifactId": "lib", "version": "1", "scope": "provided"}]})
+            PROOF.bind_provided_artifacts(cache, graph)
+            jar(libraries / "lib-1.jar", {"x.class": b"wrong-common-both-packages"})
+            with self.assertRaises(ValueError):
+                PROOF.libs_identity(libraries, graph)
+            actual.rename(root / "external.jar")
+            actual.symlink_to(root / "external.jar")
+            with self.assertRaises(ValueError):
+                PROOF.bind_provided_artifacts(cache, graph)
 
     def test_receipts_require_exact_completed_consumer_run_and_archive(self):
         """A successful unrelated or expired workflow cannot stand in for the reviewed model."""
@@ -117,6 +198,133 @@ class SourceAndModelGuards(unittest.TestCase):
 
 class PackageAndRuntimeGuards(unittest.TestCase):
     """Bind actual package bytes and complete external-client outcomes."""
+
+    def test_built_package_is_retained_before_a_later_validation_failure(self):
+        """Produced JARs, provided files and Maven listing survive an invalid later dependency graph."""
+        with tempfile.TemporaryDirectory() as temporary:
+            proof, target = owned_package(Path(temporary))
+            with patch.object(proof, "guest", return_value="BUILD SUCCESS"):
+                proof.project("control", "package-control", ["package"])
+            folder = proof.output / "packages/control"
+            for name in ("server.jar", "libs/lib-1.jar", "libs-dependencies.txt", "target-listing.json"):
+                self.assertTrue((folder / name).is_file())
+            with self.assertRaises(ValueError):
+                proof.save_package("control", {})
+            self.assertEqual((folder / "server.jar").read_bytes(), (target / "arrow-flight-server-1.0.0-shaded.jar").read_bytes())
+            self.assertTrue(json.loads((folder / "capture.json").read_text())["unverified"])
+
+    def test_failed_build_retains_partial_files_without_replacing_primary_failure(self):
+        """Capture problems cannot hide the Maven failure and available produced bytes remain in raw."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            proof, target = owned_package(root)
+            (target / "libs/lib-1.jar").unlink()
+            (target / "libs").rmdir()
+            outside = root / "outside"
+            outside.mkdir()
+            (target / "libs").symlink_to(outside, target_is_directory=True)
+            with patch.object(proof, "guest", side_effect=RuntimeError("primary Maven failure")):
+                with self.assertRaisesRegex(RuntimeError, "primary Maven failure"):
+                    proof.project("control", "package-control", ["package"])
+            receipt = json.loads((proof.output / "package-capture-failure-control.json").read_text())
+            self.assertTrue(receipt["command_failed"])
+            self.assertTrue((proof.output / "packages/control/server.jar").is_file())
+            self.assertEqual(list(outside.iterdir()), [])
+
+    def test_incomplete_build_retains_libs_even_when_shaded_package_is_absent(self):
+        """Failure snapshots preserve ordinary pieces without requiring a complete runnable package."""
+        with tempfile.TemporaryDirectory() as temporary:
+            proof, target = owned_package(Path(temporary))
+            (target / "arrow-flight-server-1.0.0-shaded.jar").unlink()
+            result = PROOF.capture_package(proof.build_root, proof.output / "packages", "control")
+            self.assertNotIn("server.jar", result["files"])
+            self.assertIn("libs/lib-1.jar", result["files"])
+            self.assertFalse(result["package_validated"])
+
+    def test_package_capture_refuses_linked_destination_library_parent(self):
+        """An existing raw libs link cannot redirect retained bytes into an unrelated directory."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            proof, _ = owned_package(root)
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "keep.txt").write_text("preserve")
+            folder = proof.output / "packages/control"
+            folder.mkdir(parents=True)
+            (folder / "libs").symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                PROOF.capture_package(proof.build_root, proof.output / "packages", "control")
+            self.assertEqual({path.name: path.read_text() for path in outside.iterdir()}, {"keep.txt": "preserve"})
+
+    def test_final_retention_reuses_unchanged_payload_despite_later_report_link(self):
+        """Surefire diagnostics can change while complete package bytes are retained only once."""
+        with tempfile.TemporaryDirectory() as temporary:
+            proof, target = owned_package(Path(temporary))
+            PROOF.capture_package(proof.build_root, proof.output / "packages", "control")
+            before = PROOF.file_inventory(proof.output / "packages")
+            (target / "surefire-reports").symlink_to("/proof/focused-reports", target_is_directory=True)
+            (target / "later-test-diagnostic.txt").write_text("later")
+            proof.retain_final_packages()
+            self.assertEqual(before, PROOF.file_inventory(proof.output / "packages"))
+            self.assertFalse((proof.output / "final-packages/control").exists())
+            self.assertEqual(json.loads((proof.output / "package-retention.json").read_text())["paths"]["control"], "packages/control")
+
+    def test_final_retention_keeps_changed_payload_in_a_distinct_snapshot(self):
+        """A writer that finishes after timeout cannot overwrite the earlier partial captured bytes."""
+        with tempfile.TemporaryDirectory() as temporary:
+            proof, target = owned_package(Path(temporary))
+            PROOF.capture_package(proof.build_root, proof.output / "packages", "control")
+            before = (proof.output / "packages/control/server.jar").read_bytes()
+            (target / "arrow-flight-server-1.0.0-shaded.jar").write_bytes(b"later-complete-output")
+            proof.retain_final_packages()
+            self.assertEqual((proof.output / "packages/control/server.jar").read_bytes(), before)
+            self.assertEqual((proof.output / "final-packages/control/server.jar").read_bytes(), b"later-complete-output")
+
+    def test_interruption_recovery_is_sealed_owned_idempotent_and_does_not_rerun(self):
+        """Supplemental package retention keeps the original seal intact and permits byte-equal retry."""
+        with tempfile.TemporaryDirectory() as temporary:
+            proof, _ = owned_package(Path(temporary))
+            PROOF.BASE.seal(proof.output)
+            before = PROOF.file_inventory(proof.output)
+            with patch.object(PROOF.CONSUMER, "recover_consumer", side_effect=lambda output: PROOF.BASE.recover(output)):
+                PROOF.recover_server(proof.output)
+                sidecar = proof.output.parent / "raw-package-recovery"
+                first = PROOF.file_inventory(sidecar)
+                PROOF.recover_server(proof.output)
+            self.assertEqual(PROOF.file_inventory(proof.output), before)
+            self.assertEqual(PROOF.file_inventory(sidecar), first)
+            self.assertTrue((sidecar / "packages/control/server.jar").is_file())
+            receipt = json.loads((sidecar / "package-recovery.json").read_text())
+            self.assertTrue(receipt["capture_completed"])
+            self.assertFalse(receipt["runtime_executed"])
+            self.assertFalse(receipt["package_validated"])
+
+    def test_package_recovery_still_runs_when_model_sidecar_capture_failed(self):
+        """Independent package evidence survives supplemental model failure after original cleanup and seal."""
+        with tempfile.TemporaryDirectory() as temporary:
+            proof, _ = owned_package(Path(temporary))
+            PROOF.BASE.seal(proof.output)
+            before = PROOF.file_inventory(proof.output)
+            with patch.object(PROOF.CONSUMER, "recover_consumer", side_effect=ValueError("model capture failed")):
+                with self.assertRaisesRegex(ValueError, "model capture failed"):
+                    PROOF.recover_server(proof.output)
+            self.assertEqual(PROOF.file_inventory(proof.output), before)
+            self.assertTrue((proof.output.parent / "raw-package-recovery/packages/control/server.jar").is_file())
+
+    def test_recovery_refuses_a_linked_nonce_build_directory(self):
+        """The original ownership receipt cannot authorize following a replaced sibling build link."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            proof, _ = owned_package(root)
+            outside = root / "outside"
+            proof.build_root.rename(outside)
+            proof.build_root.symlink_to(outside, target_is_directory=True)
+            before = PROOF.file_inventory(outside)
+            PROOF.BASE.seal(proof.output)
+            with patch.object(PROOF.CONSUMER, "recover_consumer", side_effect=lambda output: PROOF.BASE.recover(output)):
+                with self.assertRaises(ValueError):
+                    PROOF.recover_server(proof.output)
+            self.assertEqual(PROOF.file_inventory(outside), before)
 
     def test_package_allows_only_outer_exact_provenance_and_own_model(self):
         """Class or service changes cannot hide behind an unrestricted metadata exception."""

@@ -27,6 +27,16 @@ must match the reviewed external graph; provided dependencies are collected anew
 and their actual target/libs coordinates, filenames and whole bytes must match
 between roles. Compiled application class bytes must also match.
 
+Provided selection uses the actual complete resolved dependency tree without a
+scope filter, retaining that JSON before selecting nodes whose effective scope is
+provided. Every direct provided coordinate in the actual effective server POM must
+appear in that selection; an empty or incomplete closure still fails. The pinned
+[Maven Dependency Plugin 3.8.1 tree documentation](https://maven.apache.org/plugins-archives/maven-dependency-plugin-3.8.1/tree-mojo.html)
+defines an omitted scope as including dependencies from all scopes.
+Each selected coordinate is bound to the hash and size of its already resolved
+ordinary JAR in the nonce-owned Maven repository; retained provided libraries must
+match those bytes. This check performs no additional dependency resolution.
+
 The actual shaded JARs are compared entry-by-entry. Only ArrowMessage's outer class,
 the exact SDK proof provenance and the actual generated server Maven POM may differ.
 Generated comment differences in three explicitly named server/SPI/LZ4 Maven
@@ -83,8 +93,25 @@ cases, native evidence and optional kernel counters are retained and SHA-sealed.
 Reviewed lifecycle, exact nonce/image/ID cleanup, independent cleanup reserve and
 interrupted model-retention sidecar are reused. Credentials are host-download-only.
 
+Package bytes, provided libraries and packaging dependency listings are retained
+before graph validation and marked unverified until the existing gates pass.
+Failed package commands also retain available partial outputs. After an interrupted
+controller, finalize-only first proves owned cleanup, then captures missing build
+outputs in a separate package-recovery sidecar bound to the nonce, image and
+original raw seal. It preserves the original seal and grants no correctness or
+distribution readiness. Normal unchanged complete snapshots are not duplicated.
+
 Even on success, server_integrated remains false for main and distribution_ready
 remains false. The explicit isolated_package_tested and network_transport_tested
 flags describe only this gate. A later fixed control/patched A/B requires independent
 review of these actual package/network artifacts and retains all metrics/raw; no
 performance or adoption step is automatically dispatched here.
+
+The first packaged-server attempt, [46834989322](https://github.com/C0fuge/kestrel/actions/runs/46834989322),
+built the control package successfully but stopped before regression tests or network
+launches: Maven's `tree -Dscope=provided` output contained only the root project.
+The empty-closure check rejected it. This is a dependency-collection failure; it
+does not establish an SDK or transport failure. Command logs, model inputs and
+cleanup evidence were retained, but the produced control package was outside the
+uploaded raw directory when collection failed. The owned container exited zero,
+was not OOM-killed and was removed. No benchmark ran.

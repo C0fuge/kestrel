@@ -194,14 +194,16 @@ def package_equivalence(first, second, sdk, poms):
 
 
 def provided_coordinates(tree):
-    """Represent the newly collected provided closure with full literal coordinates."""
+    """Select effective provided nodes from the complete newly mediated dependency tree."""
     result = {}
     def visit(node, root=False):
         if not isinstance(node, dict):
             raise ValueError("Malformed provided dependency tree")
-        if not root:
-            if node.get("scope") != "provided" or node.get("type", "jar") != "jar":
-                raise ValueError("Unexpected artifact in provided-only dependency tree")
+        if not root and node.get("scope") not in ("compile", "runtime", "provided", "test", "system"):
+            raise ValueError("Unexpected scope in complete dependency tree")
+        if not root and node.get("scope") == "provided":
+            if node.get("type", "jar") != "jar":
+                raise ValueError("Unexpected artifact type in selected provided closure")
             row = {key: CONSUMER.literal(node.get(key), key) for key in ("groupId", "artifactId", "version")}
             row.update(type="jar", classifier=node.get("classifier", "") or "", scope="provided")
             optional = node.get("optional", False)
@@ -225,6 +227,221 @@ def provided_coordinates(tree):
     return result
 
 
+def required_provided_model(data, graph):
+    """Require every direct provided dependency from the actual effective POM in the selected tree."""
+    root = CONSUMER.xml(data)
+    dependencies = root.find(CONSUMER.q("dependencies"))
+    required = set()
+    for node in dependencies if dependencies is not None else ():
+        if CONSUMER.text(node, "scope", "compile") != "provided":
+            continue
+        values = [CONSUMER.literal(CONSUMER.text(node, key), key) for key in ("groupId", "artifactId", "version")]
+        kind = CONSUMER.literal(CONSUMER.text(node, "type", "jar"), "type")
+        classifier = CONSUMER.text(node, "classifier", "")
+        if classifier:
+            CONSUMER.literal(classifier, "classifier")
+        if kind != "jar":
+            raise ValueError("Unsupported direct provided type in actual effective model")
+        required.add(":".join([values[0], values[1], kind, classifier, values[2]]))
+    if not required or not required <= graph.keys():
+        raise ValueError("Selected provided closure omits actual direct provided model dependencies")
+    return sorted(required)
+
+
+def bind_provided_artifacts(cache, graph):
+    """Bind every selected provided coordinate to the already resolved exact ordinary repository artifact."""
+    for row in graph.values():
+        name = row["artifactId"] + "-" + row["version"] + ("-" + row["classifier"] if row["classifier"] else "") + ".jar"
+        relative = Path(*row["groupId"].split("."), row["artifactId"], row["version"], name)
+        path = cache / relative
+        if (any(parent.is_symlink() for parent in (path, *path.parents)) or not path.is_file()
+                or not stat.S_ISREG(path.stat().st_mode) or path.stat().st_size > 1024**3):
+            raise ValueError("Selected provided artifact is absent, excessive or linked in isolated repository")
+        CONSUMER.jar_inventory(path, verify_crc=True)
+        row.update(sha256=BASE.digest(path), bytes=path.stat().st_size, repository_path=str(relative))
+
+
+def owned_build_root(output, nonce):
+    """Locate only the exact ordinary nonce-bound disposable build directory."""
+    if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9]{32}", nonce):
+        raise ValueError("Invalid package retention owner nonce")
+    root = output.parent / ("prefix-server-build-" + nonce)
+    if (any(path.is_symlink() for path in (root, *root.parents))
+            or root.exists() and (not root.is_dir() or root.resolve() != root.absolute())):
+        raise ValueError("Package retention build root is not the exact ordinary owned path")
+    return root
+
+
+def capture_package(build_root, output, role, inventory_only=False):
+    """Retain bounded ordinary produced bytes before validating a possibly incomplete package."""
+    if role not in ROLES:
+        raise ValueError("Unknown package retention role")
+    folder = output / role
+    if (any(path.is_symlink() for path in (folder, *folder.parents))
+            or folder.exists() and not folder.is_dir()):
+        raise ValueError("Unsafe package retention destination")
+    if not inventory_only:
+        folder.mkdir(parents=True, exist_ok=True)
+    target = build_root / role / "flight-server/target"
+    seen, total, files = set(), 0, {}
+
+    def ordinary(path):
+        if any(part.is_symlink() for part in (path, *path.parents) if part.is_relative_to(build_root)):
+            raise ValueError("Linked produced package path is refused")
+        if path.exists() and not (path.is_dir() or stat.S_ISREG(path.stat().st_mode)):
+            raise ValueError("Special produced package path is refused")
+
+    def retain(source, destination):
+        nonlocal total
+        ordinary(source)
+        relative = str(destination.relative_to(folder))
+        if relative in seen or len(seen) >= 4096 or source.stat().st_size > 1024**3:
+            raise ValueError("Duplicate or excessive produced package file")
+        seen.add(relative)
+        total += source.stat().st_size
+        if total > 4 * 1024**3:
+            raise ValueError("Excessive produced package payload")
+        if (any(path.is_symlink() for path in (destination, *destination.parents))
+                or destination.exists() and not destination.is_file()):
+            raise ValueError("Unsafe retained package file")
+        if not inventory_only:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+        expected = BASE.digest(source)
+        if destination.exists():
+            if destination.stat().st_size != source.stat().st_size or BASE.digest(destination) != expected:
+                raise ValueError("Existing unsealed package capture differs; preserve it for review")
+        elif inventory_only:
+            raise ValueError("Previously captured package file is missing")
+        else:
+            with source.open("rb") as incoming, destination.open("xb") as outgoing:
+                shutil.copyfileobj(incoming, outgoing)
+        if BASE.digest(destination) != expected or BASE.digest(source) != expected:
+            raise ValueError("Produced package changed during unverified retention")
+        files[relative] = {"sha256": expected, "bytes": destination.stat().st_size}
+
+    ordinary(target)
+    diagnostics = []
+    if target.is_dir():
+        for path in sorted(target.iterdir()):
+            if len(diagnostics) >= 4096:
+                raise ValueError("Excessive produced target listing")
+            diagnostics.append({"name": path.name, "kind": "symlink" if path.is_symlink() else (
+                "directory" if path.is_dir() else "file"),
+                "bytes": path.stat().st_size if path.is_file() and not path.is_symlink() else None})
+        for name, retained in (("arrow-flight-server-1.0.0-shaded.jar", "server.jar"),
+                               ("libs-dependencies.txt", "libs-dependencies.txt")):
+            path = target / name
+            if path.exists():
+                if not path.is_file():
+                    raise ValueError("Expected produced package file is not ordinary")
+                retain(path, folder / retained)
+        libraries = target / "libs"
+        ordinary(libraries)
+        if libraries.exists():
+            if not libraries.is_dir():
+                raise ValueError("Produced provided library directory is not ordinary")
+            if (folder / "libs").is_symlink():
+                raise ValueError("Linked provided library capture directory is refused")
+            if not inventory_only:
+                (folder / "libs").mkdir(exist_ok=True)
+            for path in sorted(libraries.iterdir()):
+                ordinary(path)
+                if not path.is_file() or path.suffix != ".jar":
+                    raise ValueError("Unexpected produced provided library entry")
+                retain(path, folder / "libs" / path.name)
+    classes = {}
+    for path in sorted((build_root / role).glob("*/target/classes/**/*.class")):
+        ordinary(path)
+        if not path.is_file() or path.stat().st_size > 2 * 1024**2 or len(classes) >= 20000:
+            raise ValueError("Invalid or excessive compiled package class inventory")
+        classes[str(path.relative_to(build_root / role))] = BASE.digest(path)
+    result = {"role": role, "files": files, "bytes": total,
+              "target_present": target.is_dir(), "compiled_classes": len(classes),
+              "compiled_classes_sha256": sha_bytes(json.dumps(classes, sort_keys=True).encode()),
+              "unverified": True, "package_validated": False, "benchmark_run": False,
+              "scope": "Observed ordinary produced files only; incomplete or failed builds are preserved without readiness claims"}
+    if not inventory_only:
+        CONSUMER.same_json(folder / "compiled-classes.json", classes)
+        CONSUMER.same_json(folder / "target-listing.json", diagnostics)
+        CONSUMER.same_json(folder / "capture.json", result)
+    return result
+
+
+def cleanup_complete(output, owner):
+    """Accept only existing evidence that the exact owned writer has stopped and disappeared."""
+    for name in ("cleanup.json", "cleanup-recovery.json"):
+        path = output / name
+        if path.is_file() and not path.is_symlink():
+            report = json.loads(path.read_text())
+            if report.get("removed") is True and report.get("stopped") is True or (
+                    report.get("container_present") is False
+                    and report.get("verified_absent_name") == owner["intended_container_name"]):
+                return True
+    return False
+
+
+def recover_server(output):
+    """Preserve interrupted package bytes in an owned sealed sidecar after immutable original cleanup."""
+    output, owner = CONSUMER.recovery_owner(output)
+    model_failure = None
+    try:
+        CONSUMER.recover_consumer(output)
+    except Exception as error:
+        model_failure = error
+        if not (output / "SHA256SUMS").is_file():
+            raise
+        BASE.recover(output)
+    if (output / "package-retention.json").is_file():
+        if model_failure:
+            raise model_failure
+        return
+    seal = BASE.digest(output / "SHA256SUMS")
+    sidecar = output.parent / (output.name + "-package-recovery")
+    bound = {"nonce": owner["nonce"], "image": owner["image"],
+             "intended_container_name": owner["intended_container_name"],
+             "original_output_name": output.name, "original_seal_sha256": seal,
+             "build_name": "prefix-server-build-" + owner["nonce"],
+             "scope": "Read-only unverified supplemental produced package retention"}
+    if sidecar.is_symlink() or sidecar.exists() and not sidecar.is_dir():
+        raise ValueError("Refuse linked or unowned package recovery sidecar")
+    if sidecar.exists():
+        if not (sidecar / "owner.json").is_file():
+            raise ValueError("Existing package recovery sidecar lacks ownership")
+        CONSUMER.same_json(sidecar / "owner.json", bound)
+    else:
+        sidecar.mkdir()
+        BASE.save(sidecar / "owner.json", bound)
+    if (sidecar / "SHA256SUMS").is_file():
+        BASE.recover(sidecar)
+        prior = json.loads((sidecar / "package-recovery.json").read_text())
+        if prior.get("capture_completed") is not True:
+            raise ValueError("Previously sealed supplemental package capture failed")
+        if model_failure:
+            raise model_failure
+        return
+    failure = None
+    try:
+        if not cleanup_complete(output, owner):
+            raise ValueError("Package capture requires proved owned cleanup")
+        build = owned_build_root(output, owner["nonce"])
+        captures = {role: capture_package(build, sidecar / "packages", role) for role in ROLES}
+        CONSUMER.same_json(sidecar / "package-capture.json", captures)
+    except Exception as error:
+        failure = error
+        CONSUMER.same_json(sidecar / "package-capture-failure.json", {"type": type(error).__name__, "message": str(error)})
+    finally:
+        try:
+            CONSUMER.same_json(sidecar / "package-recovery.json", {"original_seal_sha256": seal,
+                "capture_completed": failure is None, "work_restarted": False, "runtime_executed": False,
+                "benchmark_run": False, "package_validated": False, "distribution_ready": False})
+        finally:
+            BASE.seal(sidecar)
+    if failure:
+        raise ValueError("Supplemental package capture failed; original and sidecar seals retained") from failure
+    if model_failure:
+        raise model_failure
+
+
 def libs_identity(folder, graph):
     """Bind every actual packaged provided JAR to its exact newly selected coordinate."""
     expected, result = {}, {}
@@ -241,7 +458,10 @@ def libs_identity(folder, graph):
         if path.is_symlink() or not path.is_file():
             raise ValueError("Linked or missing provided library")
         CONSUMER.jar_inventory(path, verify_crc=True)
-        result[key] = {**graph[key], "filename": name, "sha256": BASE.digest(path), "bytes": path.stat().st_size}
+        actual_hash, actual_bytes = BASE.digest(path), path.stat().st_size
+        if graph[key].get("sha256") != actual_hash or graph[key].get("bytes") != actual_bytes:
+            raise ValueError("Packaged provided library differs from its actual selected repository artifact")
+        result[key] = {**graph[key], "filename": name}
     return result
 
 
@@ -362,8 +582,23 @@ class ServerProof(CONSUMER.ConsumerProof):
 
     def project(self, role, label, arguments, timeout=900):
         """Run the actual copied reactor with the isolated Maven repository."""
-        return self.guest(label, ["mvn", "-B", "-ntp", "-f", "/build/" + role + "/pom.xml",
-            "-Dmaven.repo.local=/m2", "-pl", "flight-server", "-am", *arguments], timeout)
+        failure = None
+        try:
+            return self.guest(label, ["mvn", "-B", "-ntp", "-f", "/build/" + role + "/pom.xml",
+                "-Dmaven.repo.local=/m2", "-pl", "flight-server", "-am", *arguments], timeout)
+        except Exception as error:
+            failure = error
+            raise
+        finally:
+            if label == "package-" + role:
+                try:
+                    capture_package(owned_build_root(self.output, self.nonce), self.output / "packages", role)
+                except Exception as error:
+                    BASE.save(self.output / ("package-capture-failure-" + role + ".json"), {
+                        "type": type(error).__name__, "message": str(error),
+                        "command_failed": failure is not None, "package_validated": False})
+                    if failure is None:
+                        raise
 
     def source_copies(self, source):
         """Retain tracked input bytes and permit only the explicit local SDK model overlay."""
@@ -396,35 +631,57 @@ class ServerProof(CONSUMER.ConsumerProof):
     def collect_role(self, role, internal):
         """Collect actual runtime and provided models from the copied server POM."""
         graph, reactor = self.collect(role, "/build/" + role + "/flight-server/pom.xml", internal)
-        target = self.output / "models" / role / "provided-tree.json"
-        self.mvn("provided-tree-" + role, "/build/" + role + "/flight-server/pom.xml",
-                 ["org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree", "-Dscope=provided",
+        target = self.output / "models" / role / "all-tree.json"
+        self.mvn("all-tree-" + role, "/build/" + role + "/flight-server/pom.xml",
+                 ["org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree",
                   "-DoutputType=json", "-DoutputFile=/proof/" + str(target.relative_to(self.output))], 300)
         provided = provided_coordinates(json.loads(target.read_text()))
+        required = required_provided_model((target.parent / "effective-server-pom.xml").read_bytes(), provided)
+        expected_cache = self.output.parent / ("prefix-m2-" + self.nonce)
+        if self.cache != expected_cache or self.cache.is_symlink() or not self.cache.is_dir():
+            raise ValueError("Provided artifacts require the exact isolated nonce repository")
+        bind_provided_artifacts(self.cache, provided)
+        BASE.save(target.parent / "selected-provided.json", {"dependencies": provided,
+                  "required_direct_model_coordinates": required, "source": "all-tree.json",
+                  "selection": "Actual mediated nodes whose scope is provided; all scopes retained in source tree"})
         return graph, reactor, provided
 
     def save_package(self, role, provided):
-        """Retain the actual shaded artifact and exact provided libraries, excluding build scratch."""
-        target = self.build_root / role / "flight-server/target"
-        jar = target / "arrow-flight-server-1.0.0-shaded.jar"
+        """Validate already retained produced bytes without discarding failed package evidence."""
+        folder = self.output / "packages" / role
+        jar = folder / "server.jar"
         if jar.is_symlink() or not jar.is_file():
             raise ValueError("Missing actual shaded server artifact")
-        folder = self.output / "packages" / role
-        folder.mkdir(parents=True)
-        shutil.copyfile(jar, folder / "server.jar")
-        identities = libs_identity(target / "libs", provided)
-        shutil.copytree(target / "libs", folder / "libs")
-        classes = {}
-        for path in sorted((self.build_root / role).glob("*/target/classes/**/*.class")):
-            if path.is_symlink():
-                raise ValueError("Linked compiled application class")
-            classes[str(path.relative_to(self.build_root / role))] = BASE.digest(path)
+        identities = libs_identity(folder / "libs", provided)
+        classes = json.loads((folder / "compiled-classes.json").read_text())
         if not classes:
             raise ValueError("No actual compiled application classes")
-        BASE.save(folder / "compiled-classes.json", classes)
         BASE.save(folder / "provided-libs.json", identities)
         BASE.save(folder / "package-entries.json", archive_hashes(folder / "server.jar"))
         return folder / "server.jar", identities, classes
+
+    def retain_final_packages(self):
+        """Keep any missing interrupted snapshot after cleanup without rewriting earlier captured bytes."""
+        output, owner = CONSUMER.recovery_owner(self.output)
+        if not cleanup_complete(output, owner):
+            raise ValueError("Final package retention requires proved owned cleanup")
+        build = owned_build_root(output, self.nonce)
+        paths = {}
+        for role in ROLES:
+            captured = output / "packages" / role / "capture.json"
+            if captured.is_file() and not captured.is_symlink():
+                try:
+                    if json.loads(captured.read_text()) == capture_package(
+                            build, output / "packages", role, inventory_only=True):
+                        paths[role] = "packages/" + role
+                        continue
+                except ValueError:
+                    pass
+            capture_package(build, output / "final-packages", role)
+            paths[role] = "final-packages/" + role
+        BASE.save(output / "package-retention.json", {"owner_nonce": self.nonce,
+                  "paths": paths, "capture_completed": True, "package_validated": False,
+                  "scope": "Unverified observed output retained once per role; missing build products are explicit"})
 
     def redirect_reports(self):
         """Have Surefire write directly to raw while linking only its empty owned build target."""
@@ -654,7 +911,7 @@ def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Runtime tools execute only on a GitHub-hosted runner")
     if args.finalize_only:
-        CONSUMER.recover_consumer(args.output)
+        recover_server(args.output)
         return
     if not args.artifact or not args.server_source or not args.receipts:
         parser.error("--artifact, --server-source and --receipts are required for new work")
@@ -674,6 +931,11 @@ def main():
         except Exception as error:
             failure = failure or error
             BASE.save(proof.output / "cleanup-failure.json", {"type": type(error).__name__, "message": str(error)})
+        try:
+            proof.retain_final_packages()
+        except Exception as error:
+            failure = failure or error
+            BASE.save(proof.output / "package-retention-failure.json", {"type": type(error).__name__, "message": str(error)})
         try:
             proof.snapshot_models()
         except Exception as error:
