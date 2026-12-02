@@ -45,7 +45,7 @@ rc=0
 /usr/bin/time -v -o "$smoke/java-resources.txt" "${command[@]}" > "$smoke/java.log" 2>&1 || rc=$?
 printf '%s\n' "$rc" > "$smoke/java-exit-status.txt"
 jfr summary "$smoke/smoke.jfr" > "$smoke/jfr-summary.txt" 2>&1 || rc=1
-jfr print --json --events jdk.InitialEnvironmentVariable,jdk.InitialSystemProperty "$smoke/smoke.jfr" > "$smoke/jfr-private-events.json" 2>&1 || rc=1
+jfr print --json --events jdk.InitialEnvironmentVariable,jdk.InitialSystemProperty "$smoke/smoke.jfr" > "$smoke/jfr-private-events.json" 2> "$smoke/jfr-private-events.stderr" || rc=1
 python3 - "$smoke" <<'PY'
 import json,sys
 from pathlib import Path
