@@ -17,6 +17,10 @@ per-step warmups, pinned four-CPU affinity, identical server options. The91 Java
 class entries are byte-identical across stock/GCC/Clang, but distribution manifests
 and native platform-member sets differ. Results describe a **whole-JAR
 distribution screen**, not compiler-only attribution or dependency adoption.
+The optional `candidate_variant` workflow choice / `--candidate-variant` CLI choice
+accepts only `gcc` or `clang`, defaulting to `gcc`. It selects the corresponding
+already-verified JAR and descriptive label; the baseline stays stock, every other
+profile setting stays fixed, and the choice is recorded in result/failure metadata.
 
 `optimization-screen.py` adds an optional `--prepared-image-id` hook. Its verified
 Python caller must also supply a bounded executor, expected mapped runtime hash

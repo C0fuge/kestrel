@@ -24,6 +24,34 @@ IMAGE_ID = "sha256:" + "a" * 64
 class PreparedScreenTest(unittest.TestCase):
     """Keep old execution unchanged and reject unverified prepared timing paths."""
 
+    def test_candidate_choice_preserves_default_and_only_selects_verified_jar_and_label(self):
+        proof = Path("/task/proof")
+        original = dict(BRIDGE.PROFILE)
+        default_jar, default_profile = BRIDGE.candidate_settings(proof)
+        self.assertEqual(proof / "gcc/duckdb_jdbc.jar", default_jar)
+        self.assertEqual(original, default_profile)
+        clang_jar, clang_profile = BRIDGE.candidate_settings(proof, "clang")
+        self.assertEqual(proof / "clang/duckdb_jdbc.jar", clang_jar)
+        self.assertEqual("stock-vs-clang-whole-jar", clang_profile["SCREEN_VARIANT_NAME"])
+        self.assertEqual(["SCREEN_VARIANT_NAME"], [key for key in original if original[key] != clang_profile[key]])
+        self.assertEqual(original, BRIDGE.PROFILE)
+        for invalid in ("stock", "GCC", "../clang", "gcc -Doption=true", ""):
+            with self.subTest(candidate=invalid), self.assertRaises(ValueError):
+                BRIDGE.candidate_settings(proof, invalid)
+
+    def test_invalid_cli_candidate_is_refused_before_source_or_docker_access(self):
+        with mock.patch.object(sys, "argv", ["bridge", "--native-controls", "/unused", "--output", "/unused",
+                                             "--candidate-variant", "arbitrary"]), \
+                mock.patch.object(BRIDGE, "source_identity") as source, \
+                mock.patch.object(BRIDGE.subprocess, "run") as run, \
+                mock.patch.object(BRIDGE.subprocess, "Popen") as popen, mock.patch.object(sys, "stderr"):
+            with self.assertRaises(SystemExit) as caught:
+                BRIDGE.main()
+            self.assertEqual(2, caught.exception.code)
+            source.assert_not_called()
+            run.assert_not_called()
+            popen.assert_not_called()
+
     def test_correctness_projection_recreates_only_generated_verdicts_and_rejects_changed_outcomes(self):
         """Real exclusive writes must succeed without touching original verdicts or losing raw observations."""
         for mismatch in (None, "verified.json", "upstream-verified.json"):

@@ -48,6 +48,13 @@ def read(path):
     return json.loads(path.read_text())
 
 
+def candidate_settings(proof, variant="gcc"):
+    """Select only one already-verified distribution, keeping every workload setting frozen."""
+    require(variant in ("gcc", "clang"), "Candidate distribution must be gcc or clang")
+    profile = {**PROFILE, "SCREEN_VARIANT_NAME": "stock-vs-" + variant + "-whole-jar"}
+    return proof / variant / "duckdb_jdbc.jar", profile
+
+
 def source_identity(path, expected):
     """Require exact clean separately checked-out source without modifying it."""
     require(subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True, timeout=15).strip() == expected,
@@ -287,6 +294,7 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--candidate-variant", choices=("gcc", "clang"), default="gcc")
     parser.add_argument("--finalize", action="store_true")
     parser.add_argument("--step-outcome", default="unknown")
     args = parser.parse_args()
@@ -310,20 +318,23 @@ def main():
         proof, prepared, image = fetch_proof(native, work, output, budget)
         verify_correctness(proof, prepared, native, controls, work / "correctness-replay", output)
         native["load_image"](prepared, image, output, budget)
-        os.environ.update(PROFILE)
+        candidate_jar, profile = candidate_settings(proof, args.candidate_variant)
+        os.environ.update(profile)
         sys.argv = [str(HERE / "optimization-screen.py"), "--baseline", str(args.baseline.resolve()),
                     "--candidate", str(args.candidate.resolve()), "--output", str(output / "screen"),
                     "--baseline-native-jar", str(proof / "stock/duckdb_jdbc.jar"),
-                    "--candidate-native-jar", str(proof / "gcc/duckdb_jdbc.jar"), "--prepared-image-id", native["IMAGE_ID"]]
+                    "--candidate-native-jar", str(candidate_jar), "--prepared-image-id", native["IMAGE_ID"]]
         SCREEN.main(prepared_executor=PreparedExecutor(native, budget), expected_native_runtime=RUNTIME_SHA,
                     prepared_cache=work / "maven-cache")
         budget.check("completed-whole-jar-screen")
-        native["BUILD"]["save"](output / "result.json", {"ok": True, "profile": PROFILE, "server_source": SERVER_SOURCE,
+        native["BUILD"]["save"](output / "result.json", {"ok": True, "profile": profile, "candidate_variant": args.candidate_variant,
+                                "baseline_variant": "stock", "server_source": SERVER_SOURCE,
                                 "native_controls_source": CONTROLS_SOURCE, "correctness_run": NATIVE_RUN,
                                 "image_id": native["IMAGE_ID"], "engine_rebuilt": False, "image_rebuilt": False,
-                                "scope": "One stock/GCC whole-JAR distribution screen; no compiler-only attribution or adoption"})
+                                "scope": "One stock/" + args.candidate_variant + " whole-JAR distribution screen; no compiler-only attribution or adoption"})
     except BaseException as error:
-        native["BUILD"]["save"](output / "failure.json", {"error_type": type(error).__name__, "message": str(error)})
+        native["BUILD"]["save"](output / "failure.json", {"error_type": type(error).__name__, "message": str(error),
+                                                          "candidate_variant": args.candidate_variant, "baseline_variant": "stock"})
         raise
     finally:
         native["BUILD"]["seal"](output, "RAW-SHA256SUMS")
