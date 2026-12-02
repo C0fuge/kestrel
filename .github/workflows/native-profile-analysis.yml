@@ -1,0 +1,80 @@
+name: Read retained native comparison profiles
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-profile-analysis-20261202]
+    paths: [.github/workflows/native-profile-analysis.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: native-profile-analysis-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: eaf04284c95f4d0e325a97fb5b5f5260f9157024
+          path: screen-controls
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 152c5d0309cf12408192c1042cb25145e885fb8d
+          path: native-controls
+          persist-credentials: false
+      - name: Check retained data and cleanup boundaries without running Java
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s control/tools/ci -p test_native_profile_analysis.py -v
+          command -v docker zstd gh python3 readelf
+      - name: Select classic storage on this empty dedicated runner
+        timeout-minutes: 5
+        run: |
+          python3 native-controls/tools/ci/native-tooling/classic-store.py --output "$RUNNER_TEMP/retained-profile-backend"
+      - name: Replay immutable proof and read six retained JFRs inside its image
+        id: work
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 control/tools/ci/native-profile-analysis.py --bridge screen-controls --native-controls native-controls \
+            --work "$RUNNER_TEMP/retained-profile-work" --output "$RUNNER_TEMP/retained-profile-evidence"
+      - name: Stop exact owned reader and seal partial derived evidence
+        if: always()
+        timeout-minutes: 3
+        env:
+          WORK_STEP_OUTCOME: ${{ steps.work.outcome }}
+        run: |
+          python3 control/tools/ci/native-profile-analysis.py --bridge screen-controls --native-controls native-controls --finalize \
+            --output "$RUNNER_TEMP/retained-profile-evidence" --step-outcome "$WORK_STEP_OUTCOME"
+      - name: Describe retained profile scope
+        if: always()
+        run: |
+          echo 'Retained recordings only; no queries, engine/image rebuild or performance rerun. Whole recordings include initialization and warmups. Sample counts and allocation weights are not CPU percentages or exact allocated bytes.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-profile-analysis-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/retained-profile-evidence
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-profile-backend-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/retained-profile-backend
+          if-no-files-found: warn
+          retention-days: 30
