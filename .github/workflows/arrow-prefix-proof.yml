@@ -1,0 +1,40 @@
+name: Arrow prefix artifact proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arrow-prefix-proof-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate source and artifact guards without runtime execution
+        run: python3 -m unittest discover -s tools/ci -p 'test_arrow_prefix_proof.py' -v
+      - name: Build isolated dependency artifacts and prove wire/lifetime compatibility
+        timeout-minutes: 30
+        run: python3 tools/ci/arrow-prefix-proof.py --output "$RUNNER_TEMP/arrow-prefix-proof"
+      - name: Finalize interrupted owned attempt without rerunning work
+        if: always()
+        timeout-minutes: 3
+        run: >-
+          python3 tools/ci/arrow-prefix-proof.py --finalize-only
+          --output "$RUNNER_TEMP/arrow-prefix-proof"
+      - name: Retain original inputs, failed phases and raw proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arrow-prefix-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arrow-prefix-proof
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,329 @@
+{
+  "cases": [
+    {
+      "name": "record-base-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-empty-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-null-array-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-120-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-121-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-16376-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-16377-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-small-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-large-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-zero-capacity-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-zero-readable-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-127-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-128-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-5000-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-16383-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-16384-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-window-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-window-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-v4-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-drain-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-partial-copy",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-partial_close-copy",
+      "category": "record",
+      "wire": false
+    },
+    {
+      "name": "record-fail-copy",
+      "category": "record",
+      "wire": false
+    },
+    {
+      "name": "record-cancel-copy",
+      "category": "record",
+      "wire": false
+    },
+    {
+      "name": "record-base-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-empty-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-null-array-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-120-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-121-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-16376-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-16377-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-small-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-header-large-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-zero-capacity-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-zero-readable-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-127-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-128-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-5000-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-16383-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-16384-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-metadata-window-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-body-window-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-v4-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-drain-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-partial-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "record-partial_close-retaining",
+      "category": "record",
+      "wire": false
+    },
+    {
+      "name": "record-fail-retaining",
+      "category": "record",
+      "wire": false
+    },
+    {
+      "name": "record-cancel-retaining",
+      "category": "record",
+      "wire": false
+    },
+    {
+      "name": "record-delayed-origin-close-retaining",
+      "category": "record",
+      "wire": true
+    },
+    {
+      "name": "dictionary-base",
+      "category": "dictionary",
+      "wire": true
+    },
+    {
+      "name": "dictionary-delta",
+      "category": "dictionary",
+      "wire": true
+    },
+    {
+      "name": "schema-empty",
+      "category": "schema",
+      "wire": true
+    },
+    {
+      "name": "schema-rich",
+      "category": "schema",
+      "wire": true
+    },
+    {
+      "name": "schema-v4",
+      "category": "schema",
+      "wire": true
+    },
+    {
+      "name": "descriptor-only",
+      "category": "descriptor",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-null",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-zero-capacity",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-zero-readable",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-127",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-128",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-5000",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-16383",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-16384",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "metadata-only-window",
+      "category": "metadata-only",
+      "wire": true
+    },
+    {
+      "name": "uint32-varint-boundaries",
+      "category": "protobuf-primitive",
+      "wire": false
+    }
+  ]
+}

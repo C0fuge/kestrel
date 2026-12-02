@@ -1,0 +1,31 @@
+{
+  "flight-core-19.0.0.jar": {
+    "url": "https://repo.maven.apache.org/maven2/org/apache/arrow/flight-core/19.0.0/flight-core-19.0.0.jar",
+    "sha256": "330f7c70523e775fe65bebd4ded92e4669f5d958bdc439f5038299eb2c9bbc99",
+    "bytes": 1020464
+  },
+  "flight-core-19.0.0.pom": {
+    "url": "https://repo.maven.apache.org/maven2/org/apache/arrow/flight-core/19.0.0/flight-core-19.0.0.pom",
+    "sha256": "abc45333d2974e7537707d18e20548a7ca2e7575fb99b466a3559b4ba0737582",
+    "bytes": 6924
+  },
+  "flight-core-19.0.0-sources.jar": {
+    "url": "https://repo.maven.apache.org/maven2/org/apache/arrow/flight-core/19.0.0/flight-core-19.0.0-sources.jar",
+    "sha256": "df384f87cc0d11b880894496e0405d82dc98ae1570650f30b5be773c45c3951c",
+    "bytes": 362159
+  },
+  "class_major": 55,
+  "source_sha256": "62b11e1128be349da2fe2148d99d126cf4f42ebadf23f04e8084403293196f38",
+  "image": "maven@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320",
+  "arrow_commit": "b410fb26d01c7cefc4c6e3443a53562164001371",
+  "patch_sha256": "a334d2895453a09aaf92a70753d50a10637fb07fac9b866f8c4e211e091feb87",
+  "patched_source_sha256": "3921aaa34b121e3ef485f04ce9d9e3f5a7d0783c2abfd18ac741e5d8a7247267",
+  "class_entry": "org/apache/arrow/flight/ArrowMessage.class",
+  "protobuf-java-4.34.1.jar": {
+    "url": "https://repo.maven.apache.org/maven2/com/google/protobuf/protobuf-java/4.34.1/protobuf-java-4.34.1.jar",
+    "bytes": 1862727,
+    "sha256": "ae0459030b54a6f3058ad349aa01fc2edcbb2d4a84b73699675bbd125df2e96d"
+  },
+  "java_runtime": "21.0.12.1+1-LTS",
+  "fixture_inventory_sha256": "9c3d3de78fb78c5d498e91998da1e2f10491b466dfc047de2c059cfede4ef90e"
+}
