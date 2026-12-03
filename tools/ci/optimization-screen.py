@@ -382,6 +382,12 @@ def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_se
                   native_jar=None, native_runtime_sha=None):
     """Run one dedicated container while retaining cgroup counters and full logs."""
     output.mkdir(parents=True)
+    settings = output / "maven-central-cache.xml"
+    controller_settings = Path(__file__).with_name(settings.name).resolve()
+    if any(controller_settings.is_relative_to(Path(folder).resolve())
+           for folder in (source, output, data, cache)):
+        raise ValueError("Controller Maven settings overlap a writable guest mount")
+    shutil.copyfile(controller_settings, settings)
     SYSTEM["save_host_snapshot"](output / "system-host-before.json", output)
     print(f"Starting {output.name}; complete Maven log: {output.name}/maven.log", flush=True)
     cpu = ["--cpuset-cpus=" + cpu_set] if cpu_mode == "pinned" else ["--cpus=4"]
@@ -390,13 +396,15 @@ def run_container(name, source, output, data, cache, arguments, cpu_mode, cpu_se
                *cpu, "--memory=8g", "--memory-swap=8g", "--user", f"{os.getuid()}:{os.getgid()}",
                "-e", "HOME=/tmp", "-e", "MAVEN_CONFIG=/tmp/.m2", "-e", "LC_ALL=C.UTF-8",
                "-e", "JAVA_TOOL_OPTIONS=" + JVM, "-v", str(source) + ":/work",
+               "-v", str(controller_settings) + ":/ci-maven-settings.xml:ro",
                "-v", str(output) + ":/output", "-v", str(data) + ":/data",
                "-v", str(output.parent / "container-passwd") + ":/etc/passwd:ro",
                "-v", str(output.parent / "container-group") + ":/etc/group:ro",
                *([] if native_jar is None else ["-v", str(native_jar["path"]) + ":" + NATIVE_MOUNT + ":ro"]),
                "-v", str(cache) + ":/maven-cache", "-w", "/work", IMAGE,
                *SYSTEM["wrapped_trial"]([
-                   "mvn", "-B", "-ntp", "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
+                   "mvn", "--settings", "/ci-maven-settings.xml", "-B", "-ntp",
+                   "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
                    *arguments, *options, *native_arguments(native_jar, native_runtime_sha)])]
     save_json(output / "command.json", command)
     process = None

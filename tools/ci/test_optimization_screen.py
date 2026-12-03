@@ -184,7 +184,8 @@ class OptimizationScreenTest(unittest.TestCase):
             command = popen.call_args.args[0]
             self.assertIn(str(jar) + ":/native/duckdb_jdbc.jar:ro", command)
             child = command[command.index("benchmark-trial") + 1:]
-            self.assertEqual(["mvn", "-B", "-ntp", "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
+            self.assertEqual(["mvn", "--settings", "/ci-maven-settings.xml", "-B", "-ntp",
+                              "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
                               "test", *SCREEN.native_arguments(value, "c" * 64)], child)
             self.assertFalse(any("install-file" in arg or "duckdb.version=" in arg for arg in child))
 
@@ -519,12 +520,58 @@ class OptimizationScreenTest(unittest.TestCase):
                                          ["test", "-Dperf.output=/output"], "pinned", "0-3", ["-Dperf.producingStreams=2"])
             command = popen.call_args.args[0]
             child = command[command.index("benchmark-trial") + 1:]
-            self.assertEqual(["mvn", "-B", "-ntp", "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
+            self.assertEqual(["mvn", "--settings", "/ci-maven-settings.xml", "-B", "-ntp",
+                              "-Dmaven.repo.local=/maven-cache", "-pl", "flight-server", "-am",
                               "test", "-Dperf.output=/output", "-Dperf.producingStreams=2"], child)
             self.assertEqual(["system-host-before.json", "system-host-after.json"], snapshots)
             self.assertTrue((output / "maven.log").exists())
             self.assertTrue((output / "container-state.txt").exists())
             self.assertEqual(["docker", "rm", "-f", "owned-container"], run.call_args.args[0])
+
+    def test_both_roles_use_retained_read_only_controller_settings(self):
+        """Both source roles share repository settings without relabeling existing cache origins."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / "cache"
+            cache.mkdir()
+            origin = cache / "_remote.repositories"
+            origin.write_text("retained.jar>central=\n")
+            expected = Path(SCREEN.__file__).with_name("maven-central-cache.xml").read_bytes()
+            retained = []
+            for role in ("A", "B"):
+                source = root / ("source-" + role)
+                conflicting = source / "tools/ci/maven-central-cache.xml"
+                conflicting.parent.mkdir(parents=True)
+                conflicting.write_text("<settings><offline>true</offline></settings>")
+                output = root / ("trial-" + role)
+                process = mock.Mock()
+                process.poll.return_value = process.wait.return_value = 0
+                with mock.patch.dict(SCREEN.SYSTEM, {"save_host_snapshot": lambda *args: None}), \
+                        mock.patch.object(SCREEN.subprocess, "Popen", return_value=process) as popen, \
+                        mock.patch.object(SCREEN.subprocess, "run", return_value=
+                                          subprocess.CompletedProcess([], 0, "state", "")):
+                    SCREEN.run_container("owned-" + role, source, output, root / "data", cache,
+                                         ["test"], "pinned", "0-3", [])
+                command = popen.call_args.args[0]
+                self.assertIn(str(Path(SCREEN.__file__).with_name("maven-central-cache.xml").resolve())
+                              + ":/ci-maven-settings.xml:ro", command)
+                child = command[command.index("benchmark-trial") + 1:]
+                self.assertEqual(["mvn", "--settings", "/ci-maven-settings.xml"], child[:3])
+                self.assertNotIn("-U", child)
+                retained.append((output / "maven-central-cache.xml").read_bytes())
+            self.assertEqual([expected, expected], retained)
+            self.assertEqual("retained.jar>central=\n", origin.read_text())
+
+    def test_controller_settings_cannot_overlap_writable_source(self):
+        """A writable alias to the active settings is refused before a guest starts."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = Path(SCREEN.__file__).resolve().parents[2]
+            with mock.patch.object(SCREEN.subprocess, "Popen") as popen:
+                with self.assertRaisesRegex(ValueError, "overlap a writable guest mount"):
+                    SCREEN.run_container("owned", source, root / "output", root / "data",
+                                         root / "cache", ["test"], "pinned", "0-3", [])
+                popen.assert_not_called()
 
     def test_main_passes_same_workload_to_both_sides(self):
         """The actual measurement plan shares the workload while limiting variant properties to B."""

@@ -200,3 +200,37 @@ per-query stall or wire-byte attribution. Historical runs are not rerun for them
 Full-scan, TPC-H, real-service, distributed/failover and external-client experiments
 remain separate workloads. They are not implied by passing this small-query screen.
 Download artifacts before their retention expires when a run is used for a decision.
+
+## Hosted dependency cache
+
+Dev CI and this screening controller pass the committed, credential-free
+`tools/ci/maven-central-cache.xml` through Maven's explicit `--settings` option.
+Its active profile adds Google's documented shared Central cache for release
+dependencies and plugins. The implicit Central repository stays configured;
+existing local-cache origin metadata is not rewritten or deleted. There is no
+mirror replacement, forced update, version substitution or extra retry loop.
+[Maven repository ordering](https://maven.apache.org/guides/mini/guide-multiple-repositories.html)
+puts settings repositories before POM/Super-POM repositories;
+[cache origin rules](https://maven.apache.org/resolver/local-repository.html)
+explain why the original repository remains relevant to cached artifacts.
+The cache endpoint is listed in [Google's documentation](https://docs.cloud.google.com/docs/buildpacks/java#google-cloud-hosted-maven-central-mirror).
+
+Every container invocation retains a separate copy of the controller's exact
+settings bytes in its output. The active controller file is mounted read-only
+from outside every writable guest mount; an overlapping location is refused.
+Source-role settings are not selected,
+so both A/B roles, builds, preflights and ranked trials use the same repository
+configuration. Dev CI retains the committed settings, actual wrapper Maven version
+and initial clean-plugin cache file inventory alongside its machine summary. User
+settings, credentials and proxy configuration are not copied into these artifacts.
+Actual resolution success and download sources must be assessed from hosted logs;
+configuration alone does not establish connectivity or cache completeness.
+
+The initial [local-pruning FAST attempt](https://github.com/C0fuge/kestrel/actions/runs/47222745540)
+failed resolving the clean-plugin 3.5.0 POM with Central HTTP 429 before compiling
+or running tests. Its original raw and missing-test result remain retained. The
+shared cache addresses dependency traffic rather than increasing retries, following
+[Central's rate-limit guidance](https://central.sonatype.org/faq/429-error/).
+It does not cover Maven Wrapper's own distribution download. A new exact green
+FAST is still required before any A/B; this infrastructure failure is not a test
+pass or a performance result.
