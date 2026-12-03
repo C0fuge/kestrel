@@ -1234,10 +1234,13 @@ public final class CatalogViews {
      */
     Pruning pruning(String sql) {
         FileStatsPruner p = pruner;
-        if (p == null || sql == null || !TableReferences.singleSelect(sql)) {
+        if (p == null || sql == null) {
             return null;
         }
         if (!pruneLocalFiles && localStore(parquetAdapter.dataStore())) {
+            return null;
+        }
+        if (!TableReferences.singleSelect(sql)) {
             return null;
         }
         try {
