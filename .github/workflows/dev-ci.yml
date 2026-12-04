@@ -46,7 +46,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAVEN_ARGS: --batch-mode --errors --no-transfer-progress
+  MAVEN_ARGS: --batch-mode --errors --no-transfer-progress --settings ${{ github.workspace }}/tools/ci/maven-central-cache.xml
   # Hive tests use partition paths with non-ASCII characters: the JVM needs a UTF-8 file encoding.
   LC_ALL: C.UTF-8
 
@@ -66,6 +66,18 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: maven
+
+      - name: Maven repository provenance
+        run: |
+          set -euo pipefail
+          ./mvnw --version | tee "$RUNNER_TEMP/ci-maven-version.txt"
+          sha256sum tools/ci/maven-central-cache.xml
+          cached="$HOME/.m2/repository/org/apache/maven/plugins/maven-clean-plugin"
+          if [ -d "$cached" ]; then
+            find "$cached" -mindepth 1 -maxdepth 2 -type f -printf '%P\n' | sort
+          else
+            echo 'clean-plugin cache directory absent'
+          fi > "$RUNNER_TEMP/ci-clean-plugin-cache.txt"
 
       - name: DuckDB extensions (ci-assets, else extensions.duckdb.org)
         env:
@@ -411,6 +423,13 @@ jobs:
           MODULES: ${{ inputs.modules }}
           TESTS: ${{ inputs.tests }}
         run: |
+          mkdir -p target/ci-test-summary
+          cp tools/ci/maven-central-cache.xml target/ci-test-summary/
+          for evidence in ci-maven-version.txt ci-clean-plugin-cache.txt; do
+            if [ -f "$RUNNER_TEMP/$evidence" ]; then
+              cp "$RUNNER_TEMP/$evidence" target/ci-test-summary/
+            fi
+          done
           python3 tools/ci/test-report.py --output target/ci-test-summary \
             --build-outcome "${BUILD_OUTCOME:-unknown}" --tier "$TEST_TIER" \
             --modules "$MODULES" --tests "$TESTS" --github-summary "$GITHUB_STEP_SUMMARY"
