@@ -798,13 +798,13 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
     private void getStreamStatement(FlightSql.TicketStatementQuery ticket,
             FlightProducer.CallContext context,
             FlightProducer.ServerStreamListener listener, RuntimeFilters runtimeFilters) {
-        final ByteString handle = ticket.getStatementHandle();
+        final byte[] handle = ticket.getStatementHandle().toByteArray();
         // Equal queries have equal tickets; the sequence number tells their executions apart.
         String qid = qid(handle) + "-" + Long.toString(EXECUTIONS.incrementAndGet(), 36);
         long tGet = LogUtil.mark();
         HandleState state;
         try {
-            state = clusterService.resolveEndpointHandle(handle.toByteArray());
+            state = clusterService.resolveEndpointHandle(handle);
         } catch (IllegalArgumentException e) {
             listener.error(CallStatus.UNAUTHENTICATED
                     .withDescription("Invalid Flight endpoint ticket")
@@ -832,7 +832,7 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
             // A backup location: the client could not reach the planned node.
             LOGGER.info("qid={} node={} execution=failover planned={} files={}",
                     qid, LogUtil.node(), serverUri, filePaths.length);
-            loadClaim = clusterService.claimEndpointLoadLater(handle.toByteArray(), state);
+            loadClaim = clusterService.claimEndpointLoadLater(handle, state);
         }
         long bytes = state.bytes();
         long tExec = LogUtil.mark();
@@ -965,7 +965,7 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
                 // The client has its answer already; release only what the claim moved here.
                 loadClaim.join();
             }
-            clusterService.releaseEndpointLoad(handle.toByteArray(), state);
+            clusterService.releaseEndpointLoad(handle, state);
         }
     }
 
@@ -1109,7 +1109,7 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
     static void logDenial(FlightRuntimeException denial, String query) {
         String storage = storageDenial(denial.getCause());
         String qid = LogUtil.qid() != null ? LogUtil.qid()
-                : qid(copyFrom(randomUUID().toString().getBytes(StandardCharsets.UTF_8)));
+                : newQueryId();
         LOGGER.warn("qid={} node={} query=denied result=denied reason='{}' query='{}'", qid,
                 LogUtil.node(),
                 storage == null ? denial.status().description() : "storage: " + storage,
@@ -1192,9 +1192,8 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
     public FlightInfo getFlightInfoStatement(FlightSql.CommandStatementQuery command,
             FlightProducer.CallContext context, FlightDescriptor descriptor) {
         long t = LogUtil.mark();
-        ByteString handle = copyFrom(randomUUID().toString().getBytes(StandardCharsets.UTF_8));
         String query = withSessionSchema(command.getQuery(), context);
-        String qid = qid(handle);
+        String qid = newQueryId();
         // A denial while the query is checked logs this query's id (item 46 (2)).
         String previous = LogUtil.qid();
         LogUtil.setQid(qid);
@@ -1637,7 +1636,7 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
      * @param reason what the client is told
      */
     private void logPartialRefusal(String query, String reason) {
-        String qid = qid(copyFrom(randomUUID().toString().getBytes(StandardCharsets.UTF_8)));
+        String qid = newQueryId();
         String previous = LogUtil.qid();
         LogUtil.setQid(qid);
         try {
@@ -2305,19 +2304,29 @@ public final class FlightSqlProducer extends BasicFlightSqlProducer implements A
     }
 
     /**
+     * Makes a short query identifier when there is no ticket handle.
+     * @return the first 8 hexadecimal characters of a random UUID
+     */
+    private static String newQueryId() {
+        return randomUUID().toString().substring(0, 8);
+    }
+
+    /**
      * Makes a short query identifier for log lines.
      *
-     * @param handle ticket handle as ByteString
-     * @return the first 8 characters of a text handle, or 8 hex digits of a binary one
+     * @param handle ticket handle bytes
+     * @return up to 8 ASCII letters, digits or hyphens, or 8 hexadecimal digits of the handle hash
      */
-    static String qid(ByteString handle) {
-        String raw = handle.toStringUtf8();
-        String head = raw.length() >= 8 ? raw.substring(0, 8) : raw;
-        if (head.chars().allMatch(c -> c == '-' || Character.isLetterOrDigit(c) && c < 128)) {
-            return head;
+    static String qid(byte[] handle) {
+        int length = Math.min(handle.length, 8);
+        for (int i = 0; i < length; i++) {
+            int c = handle[i];
+            // A non-ASCII byte decodes to a character outside this set, including replacements.
+            if (!(c == '-' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z')) {
+                return java.util.HexFormat.of().toHexDigits(java.util.Arrays.hashCode(handle));
+            }
         }
-        // Same text as String.format("%08x", ...), which costs more than the rest of this method.
-        return java.util.HexFormat.of().toHexDigits(java.util.Arrays.hashCode(handle.toByteArray()));
+        return new String(handle, 0, length, StandardCharsets.US_ASCII);
     }
 
     /**

@@ -1657,16 +1657,39 @@ class FlightSqlProducerTest {
         return assertInstanceOf(FlightRuntimeException.class, error.getValue()).status().code();
     }
 
-    /** Verifies binary ticket handles give readable query ids in the log. */
+    /** Verifies that byte classification preserves the query IDs from UTF-8 decoding. */
     @Test
-    void queryIdOfABinaryHandleIsHex() {
-        assertEquals("1f0c2a9e", FlightSqlProducer.qid(com.google.protobuf.ByteString.copyFromUtf8("1f0c2a9e-77aa-4bcd")));
-        org.junit.jupiter.api.Assertions.assertTrue(FlightSqlProducer.qid(com.google.protobuf.ByteString.copyFrom(new byte[] {'A', 'F', 'T', '1', 0, 0, 1, 2, 3}))
-                .matches("[0-9a-f]{8}"));
-        for (byte[] bytes : new byte[][] {{0}, {1, 2, 3}, {(byte) 0xff, 0, 0, 0, 7}, new byte[64]}) {
-            com.google.protobuf.ByteString handle = com.google.protobuf.ByteString.copyFrom(bytes);
-            assertEquals(String.format("%08x", java.util.Arrays.hashCode(bytes)), FlightSqlProducer.qid(handle));
+    void queryIdMatchesLegacyUtf8PrefixAndBinaryHash() {
+        assertEquals("", FlightSqlProducer.qid(new byte[0]));
+        assertEquals("1f0c2a9e", FlightSqlProducer.qid(ByteString.copyFromUtf8("1f0c2a9e-77aa").toByteArray()));
+        for (String text : new String[]{"a-Z9", "abcdefg\u00e9", "abcdefgh\u00e9",
+                "abcdefg\ud83d\ude00", "abcdefgh\ud83d\ude00"}) {
+            assertLegacyQueryId(ByteString.copyFromUtf8(text).toByteArray());
         }
+        for (int length : new int[]{1, 7, 8, 9}) {
+            for (int index = 0; index < length; index++) {
+                byte[] bytes = new byte[length];
+                java.util.Arrays.fill(bytes, (byte) 'A');
+                for (int value = 0; value < 256; value++) {
+                    bytes[index] = (byte) value;
+                    assertLegacyQueryId(bytes);
+                }
+            }
+        }
+        assertLegacyQueryId(new byte[]{'A', 'F', 'T', '1', 0, 0, 1, 2, 3});
+        assertLegacyQueryId(new byte[4096]);
+    }
+
+    /**
+     * Compares a handle against the original UTF-8 prefix rule and the signed-byte array hash.
+     * @param bytes ticket handle bytes
+     */
+    private static void assertLegacyQueryId(byte[] bytes) {
+        String text = ByteString.copyFrom(bytes).toStringUtf8();
+        String prefix = text.substring(0, Math.min(8, text.length()));
+        String expected = prefix.chars().allMatch(c -> c == '-' || Character.isLetterOrDigit(c) && c < 128)
+                ? prefix : java.util.HexFormat.of().toHexDigits(java.util.Arrays.hashCode(bytes));
+        assertEquals(expected, FlightSqlProducer.qid(bytes), () -> java.util.HexFormat.of().formatHex(bytes));
     }
 
     /**
